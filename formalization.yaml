@@ -1,0 +1,101 @@
+version: v0.5
+project:
+  name: "SatyPy: A Boolean Satisfiability Solver through Independent Domination"
+  description: "Lean 4 formalization of the paper 'SatyPy: A Boolean Satisfiability Solver through Independent Domination' (satypy 0.0.7). For the graph of a CNF formula with t copies of every clause vertex (a vertex per literal, the edge between the two literals of every variable, every clause copy joined to its literals), Lean proves that for t >= 1 its independent dominating sets without clause vertices are exactly the sets of the literals made true by the satisfying assignments, with N vertices, that the vertices left undominated by the set of an assignment are the copies of the clauses it falsifies, and that branching on a clause is exact. With clauses of at most t literals and no tautology, an independent dominating set with a clause copy has at least t + N vertices, one with at most N vertices is a satisfying assignment, and an output of Siriaisa (no larger than the output of c0 with the literal vertices as feedback vertex set) has at most N vertices exactly when the formula is satisfiable. Two explicit formulas, one satisfiable and one unsatisfiable, have independent dominating sets of the same size N + 1 + t, within t of the minimum, so the additive and multiplicative guarantees of Siriaisa applied directly do not separate them, while the search of the subpackage satypy.siriaisa with forbidden clause vertices targets exactly the satisfying assignments. The search, the other stages of SatyPy, the running time and the probabilistic results are not formalized."
+  authors:
+    - name: "Frank Vega"
+      orcid: "0000-0001-8210-4126"
+      email: "vega.frank@gmail.com"
+      affiliation: "Information Physics Institute"
+  license: "Apache-2.0"
+  responsible_maintainers:
+    - name: "Frank Vega"
+      github: "frankvegadelgado"
+      email: "vega.frank@gmail.com"
+
+classification:
+  arxiv: ["cs.DS", "cs.CC", "cs.LO"]
+  msc: ["68Q25", "05C69", "68R05", "68W40"]
+
+paper: article.tex
+lean_toolchain_file: lean-toolchain
+
+sources:
+  - title: "SatyPy: A Boolean Satisfiability Solver through Independent Domination"
+    type: manuscript
+    relationship: formalizes
+    authors: ["Frank Vega"]
+  - title: "SatyPy: SAT Solver; Python package satypy 0.0.7 (with its subpackage satypy.siriaisa)"
+    relationship: background
+    authors: ["Frank Vega"]
+  - title: "Siriaisa: Approximate Independent Dominating Set Solver (hexagon:2611.00043v2); Python package siriaisa 0.1.0"
+    relationship: background
+    authors: ["Frank Vega"]
+  - title: "Siriaisa on almost-tree graphs (manuscript and Lean 4 formalization)"
+    relationship: background
+    authors: ["Frank Vega"]
+
+automation:
+  methods:
+    - method: manual
+      notes: "The author states the theorems, writes and edits the paper (with the AI assistance described below), and reviews the formal statements in Challenge.lean."
+    - method: other
+      notes: "Claude (Anthropic) assisted in deriving the proofs, in writing the Lean 4 formalization and in preparing the manuscript; the author reviewed and edited the AI-assisted content. The Lean proofs are checked by the Lean kernel via lake build, and lake comparator verifies Solution.lean against Challenge.lean in GitHub Actions. The fuller account is in the declaration of generative AI of the pinned manuscript (doc/article.tex)."
+
+review:
+  status: "self-assessed"
+  notes: "Checked by the author alone, not independently reviewed. The author reviewed the formal statements in Challenge.lean, the manuscript and the AI-assisted content, as the manuscript states. The mechanical basis is the Lean kernel check (lake build) and the Comparator run of Solution.lean against Challenge.lean in GitHub Actions."
+
+repository:
+  role: substantive-development
+
+related_formalizations: []
+
+main_result:
+  name: forbidden_iff_sat
+  paper_theorem: thm:reduction
+  statement: For a CNF formula with N variables and q clauses and every t >= 1, the graph with t copies of every clause vertex has an independent dominating set without clause vertices exactly when the formula is satisfiable; such a set is the set of the literals made true by a satisfying assignment and has N vertices (forbidden_of_sat, sat_of_forbidden, forbidden_card, assignSet_injective). Also assign_undominated_iff, branch_split, the statements on the graph with clause copies used by the Siriaisa stage (card_vertices, literals_forest, copies_card_ge, copies_decode, unsat_card_ge, siriaisa_copies, guided_siriaisa_copies) and the comparison with Siriaisa applied directly (direct_sat, direct_unsat, direct_within).
+  lean_modules: [Iris.Basic, Iris.Modulator, Iris.C0, Iris.Formula, Iris.Forbidden, Iris.Copies, Iris.Direct]
+  cited_not_formalized: [The weighted local search of satypy.siriaisa (forbidden_search), the simplification, XOR and 2-SAT stages of SatyPy, the Siriaisa algorithm (Vega), the tree dynamic program, Halldorsson's n^(1-epsilon) inapproximability]
+
+modules:
+  - name: Iris.Basic
+    path: Iris/Basic.lean
+    status: formalized
+    notes: "IsIndependent, IsDominating, IsIDS, ForestOutside (G - X is acyclic) and Free (outside X, no neighbour in I)."
+
+  - name: Iris.Modulator
+    path: Iris/Modulator.lean
+    status: formalized
+    notes: "ForestSol, IsMinForestSol, Pending, IsCompletion, IsChoice, choice_isIDS, forestSol_of_ids, exists_minForestSol, exists_completion, lower_bound and choice_card_le (the choices of the strategy c0 of Siriaisa)."
+
+  - name: Iris.C0
+    path: Iris/C0.lean
+    status: formalized
+    notes: "IsC0Output, IsLowerChoice, c0_isIDS, exists_choice_of_ids, c0_additive, c0_lower_bound, c0_gap, c0_ratio, one_plus_eps, modulator_large_of_not_one_plus_eps, one_plus_eps_of_ensemble_choice, forest_free, IsGuidedOutput, guided_isIDS and guided_additive."
+
+  - name: Iris.Formula
+    path: Iris/Formula.lean
+    status: formalized
+    notes: "Lit, FVertex, FormulaRel, formulaGraph, Satisfies, litSet, assignSet, readAssign; literals_forest, card_litSet, assign_isIDS, card_assignSet, clause_copies, card_ge_of_clause, decode, decode_of_card_lt, unsat_card, ratio_decides, additive_decides, assign_choice and c0_decides."
+
+  - name: Iris.Forbidden
+    path: Iris/Forbidden.lean
+    status: formalized
+    notes: "IsForbiddenIDS, clauseSet, mem_clauseSet, lit_true_iff, eq_assignSet_of_noClause, forbidden_of_sat, sat_of_forbidden, forbidden_iff_sat, forbidden_card, assignSet_injective, assign_undominated_iff and branch_split (the problem that SatyPy gives to the search of satypy.siriaisa)."
+
+  - name: Iris.Copies
+    path: Iris/Copies.lean
+    status: formalized
+    notes: "IsSiriaisaOutput, IsGuidedSiriaisaOutput, card_vertices, copies_card_ge, copies_decode, unsat_card_ge, siriaisa_copies and guided_siriaisa_copies (Siriaisa on the graph with W copies of every clause vertex)."
+
+  - name: Iris.Direct
+    path: Iris/Direct.lean
+    status: formalized
+    notes: "satFormula, unsatFormula, clauseCopies, satWitness, unsatWitness, lit_mem_of_no_negative, card_ge_of_no_negative, direct_sat, direct_unsat and direct_within (Siriaisa applied directly: a satisfiable and an unsatisfiable formula with independent dominating sets of the same size N + 1 + t, within t of the minimum)."
+
+unformalized_in_lean:
+  - The weighted local search of satypy.siriaisa (module forbidden_search) and its work limit
+  - The simplification, the XOR stage, the 2-SAT stage, the decoding and certification, and the branching procedure of SatyPy
+  - The strategies of Siriaisa beyond the properties of its output recorded in IsSiriaisaOutput and IsGuidedSiriaisaOutput, and the tree dynamic program
+  - The running time, the hardness statements, the randomized-complexity results and the experiments

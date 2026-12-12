@@ -1,0 +1,1169 @@
+%% \documentclass[preprint,review,12pt]{elsarticle}
+%% Use the options 1p,twocolumn; 3p; 3p,twocolumn; 5p; or 5p,twocolumn
+%% for a journal layout.
+\documentclass[final,3p,times]{elsarticle}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{url}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,allcolors=blue}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{caption}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage{array}
+\usepackage{float}
+\usepackage{longtable}
+\usepackage{graphicx}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\makeatletter
+\providecommand{\theHALG@line}{}
+\renewcommand{\theHALG@line}{\thealgorithm.\arabic{ALG@line}}
+\makeatother
+
+\theoremstyle{plain}
+\newtheorem{Theorem}{Theorem}[section]
+\newtheorem{Lemma}[Theorem]{Lemma}
+\newtheorem{Proposition}[Theorem]{Proposition}
+\newtheorem{Corollary}[Theorem]{Corollary}
+\newtheorem{Conjecture}[Theorem]{Conjecture}
+\theoremstyle{definition}
+\newtheorem{Definition}[Theorem]{Definition}
+\newtheorem{Example}[Theorem]{Example}
+\newtheorem{Remark}[Theorem]{Remark}
+
+\journal{Hexagon}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{SatyPy: A Boolean Satisfiability Solver through Independent Domination}
+
+\author{Frank Vega}
+
+\address{Information Physics Institute, 840 W 67th St, Hialeah, FL 33012, USA}
+
+\ead{vega.frank@gmail.com}
+
+\begin{abstract}
+SatyPy is a Python package that decides Boolean formulas in conjunctive normal form through a graph problem; this paper describes its version 0.0.7. The graph of a formula has a vertex for every literal and every clause, and we prove that its independent dominating sets without clause vertices are exactly the satisfying assignments. SatyPy simplifies the formula, eliminates exclusive-or constraints over $\mathrm{GF}(2)$, decides two-literal residues exactly, and otherwise searches for such a set by weighted local search; when the search fails, it runs the code of Siriaisa 0.1.0, adapted as a subpackage, on the graph with $W$ copies of every clause vertex, whose literal vertices form a feedback vertex set. We prove that an independent dominating set of this graph with at most $N$ vertices is a satisfying assignment, and that, when $2N\le 8$, an independent dominating set returned by Siriaisa with more than $N$ vertices proves the formula unsatisfiable. Branching is an option, off by default; without it every answer is SATISFIABLE or UNSATISFIABLE. Every answer SATISFIABLE carries a verified assignment, so the only error is a satisfiable formula answered UNSATISFIABLE; such an answer is proved when it comes from an exact stage and otherwise rests on the completeness of the search, which on formulas with at most three literals per clause would imply $\mathrm{P}=\mathrm{NP}$. The running time is $O(R\,(k\|\varphi\|+N\log N+F))$ for a constant $F$. If every search fails with probability at most $p<1$ on satisfiable formulas, the randomized variant with branching would give $\mathrm{NP}=\mathrm{RP}$. The subpackage adds to Siriaisa a search with forbidden vertices; we prove that the independent dominating sets without clause vertices of the graph with any number $t\ge1$ of copies of every clause vertex are the satisfying assignments, while for every $N$ and $t$ a satisfiable and an unsatisfiable formula with $N+1$ variables have independent dominating sets of the same size $N+1+t$, within $t$ of the minimum, so that the additive and multiplicative guarantees of Siriaisa on these graphs do not separate them for $t\le2(N+1)$. The results on these graphs are formalized in Lean~4 in $17$ statements checked by \texttt{lake comparator}. In reproducible experiments the answers agree with exhaustive search on $188$ small formulas, with MiniSat on $91$ random $3$-CNF formulas, and with the known answers on the $72$ DIMACS \texttt{aim} formulas; a search for counterexamples in $495$ runs found none, and no search failed on $373$ satisfiable formulas (Clopper--Pearson upper bound $0.00800$ at confidence $95\%$).
+\end{abstract}
+
+\begin{keyword}
+Boolean Satisfiability \sep Independent Dominating Set \sep Local Search \sep Reduction \sep Branching \sep Python
+\MSC[2020] 68Q25 \sep 05C69 \sep 68R05 \sep 68W40
+\end{keyword}
+
+\end{frontmatter}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section{Introduction}
+\label{sec:intro}
+The Boolean Satisfiability problem (SAT) asks whether a Boolean formula in conjunctive normal form (CNF) has a satisfying assignment, and it is NP-complete~\cite{cook1971complexity}. Classical complete procedures simplify a formula by unit propagation and pure literal elimination~\cite{davis1960computing} and branch on the value of a variable~\cite{davis1962machine}; incomplete procedures search the space of assignments by local search with random noise~\cite{selman1994noise} and with clause weights that grow while a clause stays unsatisfied~\cite{morris1993breakout}. Formulas whose clauses have at most two literals are decided exactly in linear time through the strongly connected components of an implication graph~\cite{aspvall1979linear}. SatyPy, a Python package, decides CNF formulas by combining these tools with a reduction to a graph problem.
+
+A set of vertices of an undirected graph is an \emph{independent dominating set} if no two of its vertices are adjacent and every other vertex has a neighbour in the set; equivalently, it is a maximal independent set. The Minimum Independent Dominating Set problem asks for such a set of minimum size. It cannot be approximated within any constant factor unless $\mathrm{P}=\mathrm{NP}$~\cite{irving1991approximating}, and within $n^{1-\varepsilon}$ for any $\varepsilon>0$ unless $\mathrm{P}=\mathrm{NP}$~\cite{halldorsson1993approximating}, with $n$ the number of vertices. This paper describes version 0.0.7 of SatyPy~\cite{Vega26Satypy}, a Python package available on PyPI, which builds from a CNF formula a graph with a vertex for every literal and for every clause, one edge between the two literals of each variable and one edge between each clause and each of its literals, and asks for an independent dominating set that contains no clause vertex. We prove that such sets are exactly the satisfying assignments (Theorem~\ref{thm:reduction}). When its search for such a set fails, SatyPy runs the Python code of Siriaisa 0.1.0~\cite{VegaSiriaisaPackage2026,VegaSiriaisa2026}, adapted as its subpackage \texttt{satypy.siriaisa}, on the graph with $W$ copies of every clause vertex, whose literal vertices form a feedback vertex set, as in the treatment of independent domination on almost-tree graphs of~\cite{VegaAlmostTree2026}; the strategy $c_0$ of Siriaisa then gives a satisfying assignment or, when the formula has at most four variables, a proof of unsatisfiability (Theorems~\ref{thm:copies} and~\ref{thm:c0}).
+
+\paragraph{Contributions} The contributions of this paper are:
+\begin{itemize}
+\item The graph of a formula and the proof that its independent dominating sets without clause vertices correspond one to one to the satisfying assignments of the formula (Section~\ref{sec:graph}, Theorem~\ref{thm:reduction}), together with the size of the graph (Proposition~\ref{prop:size}) and figures of the construction (Figures~\ref{fig:graph} and~\ref{fig:sets}).
+\item The graph with $W$ copies of every clause vertex: its literal vertices form a feedback vertex set, an independent dominating set with at most $N$ vertices is a satisfying assignment, and on an unsatisfiable formula every independent dominating set has at least $N+W$ vertices (Section~\ref{sec:copies}, Theorem~\ref{thm:copies}).
+\item The algorithm (Section~\ref{sec:algorithm}): unit propagation and pure literals, the elimination of exclusive-or constraints over $\mathrm{GF}(2)$ (Lemma~\ref{lem:xor}), exact 2-SAT, a weighted local search for an independent dominating set without clause vertices, Siriaisa 0.1.0 on the graph with clause copies with the literal vertices as the feedback vertex set of its strategy $c_0$, whose result decides the formula when $c_0$ tries every independent subset of the literal vertices (Theorem~\ref{thm:c0}), and, as an option that is off by default, branching on a shortest clause that the set found by the search falsifies, up to depth $\max(2,\lfloor\log_3(m+N)\rfloor)$ for a formula with $m$ clauses and $N$ variables.
+\item The statement of what is proved and what is assumed (Section~\ref{sec:correctness}): every answer SATISFIABLE carries a verified assignment (Theorem~\ref{thm:sat}); an answer UNSATISFIABLE is proved when it comes from an exact stage, from the certificate of $c_0$ or from branches that are all proved, and otherwise it rests on the completeness of the search (Definition~\ref{def:complete}, Theorem~\ref{thm:unsat}); completeness on all formulas with clauses of two or three literals would imply $\mathrm{P}=\mathrm{NP}$ (Proposition~\ref{prop:assumption}).
+\item The subpackage \texttt{satypy.siriaisa} against Siriaisa applied directly (Section~\ref{sec:direct}): the sets without clause vertices of the graph with $t\ge1$ copies of every clause vertex are the satisfying assignments, and the vertices left undominated by the set of an assignment are the copies of its falsified clauses (Proposition~\ref{prop:forbidden}); two formulas $\sigma_N$, satisfiable, and $\upsilon_N$, unsatisfiable, whose graphs have independent dominating sets of the same size $N+1+t$, within $t$ of the minimum (Proposition~\ref{prop:direct}, Corollary~\ref{cor:direct}).
+\item The running time (Section~\ref{sec:runtime}, Theorem~\ref{thm:runtime}): $O(R\,(k\|\varphi\|+N\log N+F))$ for a formula $\varphi$ of size $\|\varphi\|$ with clauses of at most $k$ literals, with $R$ the number of searches of a branching to depth $\max(2,\lfloor\log_3(m+N)\rfloor)$ and $F$ a constant, with or without the branching option, which is $O((N+m)\,(\|\varphi\|+N\log N+F))$ for formulas with clauses of at most three literals.
+\item Reproducible experiments without branching (Section~\ref{sec:experiments}): $188$ small formulas compared with exhaustive search; $96$ random $3$-CNF formulas, of which MiniSat decides $91$; the $72$ formulas of the DIMACS \texttt{aim} benchmark, whose answers are known from their names; and a search for a counterexample on $165$ satisfiable formulas with few solutions or a rigid structure, in $495$ runs (Section~\ref{sec:counter}).
+\item The failures that a wrong answer UNSATISFIABLE requires, and the behaviour of the assumption in the experiments (Section~\ref{sec:assumption}, Proposition~\ref{prop:path}, Corollaries~\ref{cor:finite} and~\ref{cor:counter}).
+\item The stage that decided each of the $851$ runs of the experiments (Section~\ref{sec:stages}, Table~\ref{tab:stages}).
+\item The anatomy of a false negative (Section~\ref{sec:anatomy}): the places where UNSATISFIABLE is returned, of which only the leaf can be wrong (Proposition~\ref{prop:leaf}); the search as a weighted local search over total assignments (Proposition~\ref{prop:walk}); the criterion of its failure (Proposition~\ref{prop:fail}); the exactness of the branching at full depth (Proposition~\ref{prop:fulldepth}); and the events that a false negative requires (Proposition~\ref{prop:events}).
+\item The probability of a false negative of the randomized variant of the procedure, which has one-sided error (Section~\ref{sec:randomized}): at most $p$ without branching and at most $p^{d+1}$ with the branching option if every search on a satisfiable residual formula fails with probability at most $p$ (Theorem~\ref{thm:err}), the consequence $\mathrm{NP}=\mathrm{RP}$ for $p\le\tfrac12$ and, with exhaustive search on the inputs of bounded size, for any constant $p<1$ (Corollaries~\ref{cor:rp} and~\ref{cor:rpany}), and the upper bounds on the failure probability of a search obtained from the experiments (Table~\ref{tab:estimate}).
+\item A Lean~4 formalization of the results on the graphs $G_{\varphi,t}$ in $17$ statements checked by \texttt{lake comparator} (Section~\ref{sec:lean}, Table~\ref{tab:lean}).
+\end{itemize}
+
+Section~\ref{sec:data} records the code metadata, Section~\ref{sec:graph} defines the graph of a formula, Section~\ref{sec:algorithm} describes the algorithm, Section~\ref{sec:correctness} states what is proved and what is assumed, Section~\ref{sec:direct} compares the subpackage \texttt{satypy.siriaisa} with Siriaisa applied directly, Section~\ref{sec:runtime} proves the running time, Section~\ref{sec:experiments} reports the experiments, Section~\ref{sec:assumption} examines the assumption on them, Section~\ref{sec:anatomy} proves how a satisfiable formula can be answered UNSATISFIABLE, Section~\ref{sec:randomized} treats the error as the one-sided error of a randomized algorithm, Section~\ref{sec:lean} describes the Lean~4 formalization and Section~\ref{sec:conclusion} concludes.
+
+\section{Research Data}
+\label{sec:data}
+The algorithm is implemented in the Python package \texttt{satypy}~\cite{Vega26Satypy}, which is available on PyPI and is installed with \texttt{pip install satypy}. The version described in this paper is v0.0.7. Table~\ref{codeMetadata} lists the code metadata.
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Nr.} & \textbf{Code metadata description} & \textbf{Metadata} \\
+\hline
+C1 & Current code version & v0.0.7 \\
+\hline
+C2 & Permanent link to code repository & \url{https://github.com/frankvegadelgado/satypy} \\
+\hline
+C3 & Package name & \texttt{satypy} \\
+\hline
+C4 & Package index & PyPI, \url{https://pypi.org/project/satypy} (version 0.0.7) \\
+\hline
+C5 & Legal Code License & MIT License \\
+\hline
+C6 & Code versioning system used & git \\
+\hline
+C7 & Languages, tools, and services used & Python $\geq$ 3.12, NetworkX, python-sat \\
+\hline
+C8 & Main entry points & \texttt{saty}, \texttt{batch\_saty}, \texttt{test\_saty} \\
+\hline
+\end{tabular}
+\caption{Code metadata of the \texttt{satypy} package. The package python-sat is used only for the comparison with MiniSat. The Python code of Siriaisa 0.1.0~\cite{VegaSiriaisaPackage2026} is adapted to \texttt{satypy} and included as the subpackage \texttt{satypy.siriaisa}, with the search of Section~\ref{sec:search} added to it; the package Siriaisa is not a dependency.}
+\label{codeMetadata}
+\end{table}
+
+\section{The Graph of a Formula}
+\label{sec:graph}
+A \emph{literal} is a variable $x$ or its negation $\neg x$. A \emph{clause} is a finite non-empty set of literals, and a CNF formula $\varphi=C_1\wedge\dots\wedge C_m$ is a finite list of clauses; the clause $C_i$ is satisfied by an assignment if it contains a literal that the assignment makes true. We write $x_1,\dots,x_N$ for the variables that occur in $\varphi$, $L=\sum_{i=1}^m|C_i|$ for the number of literal occurrences and $\|\varphi\|=L+m$ for the size of $\varphi$. A formula that contains the empty clause is unsatisfiable. All graphs are finite, undirected and simple, and $N[v]$ denotes the set formed by a vertex $v$ and its neighbours.
+
+\begin{Definition}[Graph of a formula]
+\label{def:graph}
+The graph $G_\varphi$ of a formula $\varphi$ with variables $x_1,\dots,x_N$ and clauses $C_1,\dots,C_m$ has the vertex set $V=V_{\mathrm{lit}}\cup V_{\mathrm{cl}}$, where $V_{\mathrm{lit}}$ holds one vertex $[\ell]$ for each of the $2N$ literals $\ell$ and $V_{\mathrm{cl}}=\{c_1,\dots,c_m\}$ holds one vertex $c_i$ for each clause. Its edges are the \emph{independence edges} $\{[x_j],[\neg x_j]\}$ for $j=1,\dots,N$ and the \emph{clause edges} $\{c_i,[\ell]\}$ for every $i$ and every literal $\ell\in C_i$. The clause vertices $V_{\mathrm{cl}}$ are the \emph{forbidden} vertices.
+\end{Definition}
+
+\tikzset{
+  glit/.style={circle,draw,minimum size=8mm,inner sep=0pt,font=\small},
+  gsel/.style={circle,draw,very thick,fill=gray!40,minimum size=8mm,inner sep=0pt,font=\small},
+  gcl/.style={rectangle,draw,minimum size=7mm,inner sep=1pt,font=\small},
+  gbad/.style={rectangle,draw,dashed,very thick,minimum size=7mm,inner sep=1pt,font=\small},
+  gindep/.style={very thick},
+  gedge/.style={thin}
+}
+\newcommand{\phigraph}[9]{%
+\begin{tikzpicture}
+\node[#1] (x1) at (0,0) {$x_1$};
+\node[#2] (nx1) at (1.5,0) {$\neg x_1$};
+\node[#3] (x2) at (3.5,0) {$x_2$};
+\node[#4] (nx2) at (5,0) {$\neg x_2$};
+\node[#5] (x3) at (7,0) {$x_3$};
+\node[#6] (nx3) at (8.5,0) {$\neg x_3$};
+\node[#7] (c1) at (3.5,2.4) {$c_1$};
+\node[#8] (c2) at (2.5,-2.4) {$c_2$};
+\node[#9] (c3) at (6.75,-2.4) {$c_3$};
+\draw[gindep] (x1) -- (nx1);
+\draw[gindep] (x2) -- (nx2);
+\draw[gindep] (x3) -- (nx3);
+\draw[gedge] (c1) -- (x1);
+\draw[gedge] (c1) -- (nx2);
+\draw[gedge] (c1) -- (x3);
+\draw[gedge] (c2) -- (nx1);
+\draw[gedge] (c2) -- (x2);
+\draw[gedge] (c3) -- (nx2);
+\draw[gedge] (c3) -- (nx3);
+\end{tikzpicture}}
+
+As an example, Figure~\ref{fig:graph} shows the graph of the formula
+\[
+\varphi=(x_1\vee\neg x_2\vee x_3)\wedge(\neg x_1\vee x_2)\wedge(\neg x_2\vee\neg x_3),
+\]
+with $N=3$ variables, $m=3$ clauses and $L=7$ literal occurrences.
+
+\begin{figure}[ht]
+\centering
+\phigraph{glit}{glit}{glit}{glit}{glit}{glit}{gcl}{gcl}{gcl}
+\caption{The graph $G_\varphi$ of $\varphi=(x_1\vee\neg x_2\vee x_3)\wedge(\neg x_1\vee x_2)\wedge(\neg x_2\vee\neg x_3)$. The circles are the literal vertices $[x_j]$ and $[\neg x_j]$, written $x_j$ and $\neg x_j$; the squares are the clause vertices $c_1$, $c_2$, $c_3$, which are the forbidden vertices. The thick edges are the independence edges and the thin edges are the clause edges. The graph has $2N+m=9$ vertices and $N+L=10$ edges.}
+\label{fig:graph}
+\end{figure}
+
+\begin{Theorem}[The graph of a formula]
+\label{thm:reduction}
+Let $\varphi$ be a CNF formula. For an assignment $\tau$ let $D_\tau$ be the set of the vertices $[\ell]$ of the literals $\ell$ that $\tau$ makes true. The map $\tau\mapsto D_\tau$ is a bijection from the satisfying assignments of $\varphi$ onto the independent dominating sets of $G_\varphi$ that contain no clause vertex. In particular $\varphi$ is satisfiable if and only if $G_\varphi$ has an independent dominating set without clause vertices, and every such set has exactly $N$ vertices.
+\end{Theorem}
+\begin{proof}
+Let $\tau$ satisfy $\varphi$. Exactly one of $[x_j]$ and $[\neg x_j]$ belongs to $D_\tau$ for every $j$. The only edges between literal vertices are the independence edges, and $D_\tau$ holds no clause vertex, so $D_\tau$ is independent. A literal vertex outside $D_\tau$ is $[\ell]$ with $\ell$ false, and it is adjacent to $[\neg\ell]\in D_\tau$. A clause vertex $c_i$ is adjacent to $[\ell]$ for every $\ell\in C_i$, and $C_i$ contains a literal $\ell$ that $\tau$ makes true, so $[\ell]\in D_\tau$. Hence $D_\tau$ is an independent dominating set without clause vertices.
+
+Conversely let $D$ be an independent dominating set of $G_\varphi$ with $D\cap V_{\mathrm{cl}}=\emptyset$. For each $j$ the vertices $[x_j]$ and $[\neg x_j]$ are adjacent, so $D$ holds at most one of them. The vertex $[x_j]$ is in $D$ or has a neighbour in $D$, and its neighbours are $[\neg x_j]$ and clause vertices, which are not in $D$; so $[x_j]\in D$ or $[\neg x_j]\in D$. Therefore $D$ holds exactly one literal vertex of each variable, and it defines the assignment $\tau$ that makes true the literals of $D$, with $D=D_\tau$ and $|D|=N$. A clause vertex $c_i$ is not in $D$, so it has a neighbour in $D$, which is a vertex $[\ell]$ with $\ell\in C_i$ true under $\tau$. Hence $\tau$ satisfies every clause. The map is injective because $D_\tau$ determines $\tau$.
+\end{proof}
+
+Figure~\ref{fig:sets} shows the two cases of Theorem~\ref{thm:reduction} on the graph of Figure~\ref{fig:graph}. The assignment $x_1=\text{true}$, $x_2=\text{true}$, $x_3=\text{false}$ satisfies $\varphi$, and $D_\tau=\{[x_1],[x_2],[\neg x_3]\}$ is an independent dominating set without clause vertices. The assignment $x_1=\text{false}$, $x_2=\text{true}$, $x_3=\text{true}$ falsifies the clause $\neg x_2\vee\neg x_3$; its set $\{[\neg x_1],[x_2],[x_3]\}$ is independent and dominates the six literal vertices, $c_1$ and $c_2$, but not $c_3$, whose neighbours $[\neg x_2]$ and $[\neg x_3]$ are not in the set, and $c_3$ cannot be added to the set because it is forbidden.
+
+\begin{figure}[ht]
+\centering
+\phigraph{gsel}{glit}{gsel}{glit}{glit}{gsel}{gcl}{gcl}{gcl}\\[2mm]
+{\small (a) $\tau$: $x_1=\text{true}$, $x_2=\text{true}$, $x_3=\text{false}$.}\\[6mm]
+\phigraph{glit}{gsel}{gsel}{glit}{gsel}{glit}{gcl}{gcl}{gbad}\\[2mm]
+{\small (b) $\tau'$: $x_1=\text{false}$, $x_2=\text{true}$, $x_3=\text{true}$.}
+\caption{The sets $D_\tau$ on the graph of Figure~\ref{fig:graph}; the vertices of the set are shaded. (a) The set is independent and every vertex is in the set or adjacent to a vertex of the set: it is an independent dominating set without clause vertices. (b) The vertex $c_3$ (dashed) is not dominated.}
+\label{fig:sets}
+\end{figure}
+
+\begin{Proposition}[Size of the graph]
+\label{prop:size}
+The graph $G_\varphi$ has $2N+m$ vertices and $N+L$ edges, and it is built in $O(\|\varphi\|+N\log N)$ expected time. Its maximum degree is the largest of $1+k_\ell$ over the literals $\ell$, with $k_\ell$ the number of clauses that contain $\ell$, and of the largest clause size.
+\end{Proposition}
+\begin{proof}
+There are $2N$ literal vertices, $m$ clause vertices, $N$ independence edges, and one clause edge for each of the $L$ pairs $(i,\ell)$ with $\ell\in C_i$. A literal vertex $[\ell]$ is adjacent to $[\neg\ell]$ and to the $k_\ell$ clause vertices of the clauses that contain $\ell$; a clause vertex $c_i$ is adjacent to the $|C_i|$ vertices of its literals. The construction adds each vertex and each edge once, with hashing, after sorting the $N$ variable identifiers.
+\end{proof}
+
+\subsection{The graph with clause copies}
+\label{sec:copies}
+In this subsection $\varphi$ has no empty clause and no clause that contains a literal and its complement, so that a clause holds at most one literal of each variable; the residual formula of the simplification of Section~\ref{sec:simplify} is such a formula. Let $W=\max_i|C_i|$ be the largest clause size.
+
+\begin{Definition}[Graph with clause copies]
+\label{def:copies}
+The graph $G_{\varphi,W}$ has the $2N$ literal vertices $[\ell]$ of Definition~\ref{def:graph} and, for each clause $C_i$, the $W$ \emph{clause copies} $c_i^1,\dots,c_i^W$. Its edges are the independence edges $\{[x_j],[\neg x_j]\}$ and the edges $\{c_i^r,[\ell]\}$ for every $i$, every $r$ and every $\ell\in C_i$. We write $X_\varphi$ for the set of the literal vertices.
+\end{Definition}
+
+This is the graph of the reduction from satisfiability of Siriaisa~\cite[Definition~8.1]{VegaSiriaisa2026} with $t=W$ copies, and it is an almost-tree in the sense of~\cite{VegaAlmostTree2026}.
+
+\begin{Proposition}[Size and feedback vertex set]
+\label{prop:copiessize}
+The graph $G_{\varphi,W}$ has $2N+Wm$ vertices and $N+WL$ edges, and it is built in $O(W\|\varphi\|+N\log N)$ expected time. The set $X_\varphi$ of its $2N$ literal vertices is a feedback vertex set: $G_{\varphi,W}-X_\varphi$ has no edge, so it is a forest.
+\end{Proposition}
+\begin{proof}
+The counts follow as in Proposition~\ref{prop:size}, with $W$ copies of each clause vertex and of each clause edge. Every edge of $G_{\varphi,W}$ has an endpoint in $X_\varphi$, because the clause copies are adjacent only to literal vertices.
+\end{proof}
+
+\begin{Theorem}[Independent dominating sets of the graph with clause copies]
+\label{thm:copies}
+Let $D$ be an independent dominating set of $G_{\varphi,W}$.
+\begin{enumerate}
+\item[(a)] If $D$ contains a clause copy $c_i^r$, then it contains $c_i^1,\dots,c_i^W$.
+\item[(b)] If $D$ contains no clause copy, then $D=D_\tau$ for a satisfying assignment $\tau$ of $\varphi$ (Theorem~\ref{thm:reduction}), and $|D|=N$; conversely $D_\tau$ is an independent dominating set of $G_{\varphi,W}$ for every satisfying assignment $\tau$.
+\item[(c)] If $D$ contains clause copies, then $|D|\ge N+W$.
+\end{enumerate}
+Hence an independent dominating set with at most $N$ vertices is the set $D_\tau$ of a satisfying assignment $\tau$, the minimum size of an independent dominating set is $N$ if $\varphi$ is satisfiable, and every independent dominating set has at least $N+W$ vertices if $\varphi$ is unsatisfiable.
+\end{Theorem}
+\begin{proof}
+(a) If $c_i^r\in D$, no literal vertex of $C_i$ is in $D$, by independence. The copy $c_i^s$ has exactly these neighbours and is not adjacent to $c_i^r$, so it has no neighbour in $D$ and, being dominated, belongs to $D$.
+
+(b) The proof of Theorem~\ref{thm:reduction} applies with every clause vertex replaced by its $W$ copies, which have the same neighbours.
+
+(c) Let $H$ be the set of the clauses with a copy in $D$ and $k=|H|\ge1$; by (a), $D$ contains $kW$ clause copies and, by independence, no literal vertex of a literal of a clause of $H$. Let $\lambda$ be the number of variables $x_j$ with $[x_j]\notin D$ and $[\neg x_j]\notin D$. For such a variable, $[x_j]$ is dominated by a copy of a clause of $H$ that contains $x_j$, and $[\neg x_j]$ by a copy of a clause of $H$ that contains $\neg x_j$; these clauses differ, since a clause holds at most one literal of each variable. So every such variable takes one literal occurrence in each of two different clauses of $H$, different variables take different occurrences, and $2\lambda\le kW$, with $\lambda=0$ if $k=1$. The set $D$ holds at least $N-\lambda$ literal vertices, so $|D|\ge kW+N-\lambda$. If $k=1$, $|D|\ge N+W$; if $k\ge2$, $|D|\ge kW+N-kW/2=N+kW/2\ge N+W$.
+
+The last statement follows: a set with at most $N$ vertices contains no clause copy by (c), so (b) applies to it; and if $\varphi$ is unsatisfiable, no independent dominating set is without clause copies by (b), so each has at least $N+W$ vertices by (c).
+\end{proof}
+
+\section{The Algorithm}
+\label{sec:algorithm}
+Algorithm~\ref{alg:solve} is the procedure \textsc{Solve}. It runs seven stages on a formula $\varphi$: a check for the empty clause, the simplification of Section~\ref{sec:simplify}, the elimination of exclusive-or constraints of Section~\ref{sec:xor} (in the top-level call only), the exact 2-SAT stage of Section~\ref{sec:twosat}, the search of Section~\ref{sec:search} on the graph of the residual formula, Siriaisa on the graph with clause copies (Section~\ref{sec:siriaisa}), and the branching of Section~\ref{sec:branching}, which runs only when the branching option is on; it is off by default. Variable identifiers may be any positive integers. The answer is SATISFIABLE with an assignment or UNSATISFIABLE; with the setting of Section~\ref{sec:correctness} that turns the assumption off, it may also be UNKNOWN.
+
+\subsection{Simplification}
+\label{sec:simplify}
+\textsc{Simplify} deletes the clauses that contain a literal and its complement, which every assignment satisfies, and then applies two rules until none applies. The \emph{unit rule}: if a clause is a single literal $\ell$, the literal is \emph{committed}; every clause that contains $\ell$ is deleted and $\neg\ell$ is removed from the other clauses. The \emph{pure rule}: if a literal $\ell$ occurs in the remaining clauses and $\neg\ell$ does not, $\ell$ is committed in the same way. If a clause becomes empty or both $\ell$ and $\neg\ell$ are committed, \textsc{Simplify} reports a conflict. Otherwise it returns the residual formula $\psi$ and the set $A$ of committed literals. The implementation keeps for each literal the list of the clauses that contain it and the number of remaining clauses that contain it, and processes the committed literals from a queue.
+
+\begin{Lemma}[Simplification]
+\label{lem:simplify}
+If \textsc{Simplify} reports a conflict then $\varphi$ is unsatisfiable. Otherwise no variable of $A$ occurs in $\psi$, every clause of $\psi$ has at least two literals, $\varphi$ is satisfiable if and only if $\psi$ is, and every satisfying assignment of $\psi$, extended by $A$ and by arbitrary values for the other variables, satisfies $\varphi$. It runs in $O(\|\varphi\|)$ expected time.
+\end{Lemma}
+\begin{proof}
+A satisfying assignment of $\varphi$ makes true the literal of a unit clause, so the unit rule preserves the satisfying assignments; a clause that becomes empty, or two unit clauses $\ell$ and $\neg\ell$, show that there is none. If $\ell$ is pure, changing a satisfying assignment so that $\ell$ is true keeps every clause satisfied, because no clause contains $\neg\ell$; so the pure rule preserves satisfiability. Every rule deletes the clauses that contain the committed literal, so no variable of $A$ remains in $\psi$, and a clause with one literal is committed before the queue is empty, so no clause of $\psi$ has fewer than two literals. The extension statement follows because the deleted clauses contain a literal of $A$. A clause is deleted once, at the cost of its size, and a literal occurrence is removed from a clause at most once, when its complement is committed; each literal is committed once. The total work is $O(\|\varphi\|)$ with hashing.
+\end{proof}
+
+\subsection{Exclusive-or constraints}
+\label{sec:xor}
+Let $V$ be a set of $k$ variables with $2\le k\le5$ and $b\in\{0,1\}$. A formula $\psi$ \emph{writes the equation} $\bigoplus_{v\in V}v=b$ if, for each of the $2^{k-1}$ assignments $\alpha$ of $V$ with $\sum_{v\in V}\alpha(v)\not\equiv b\pmod 2$, $\psi$ has a clause with $k$ literals over $V$ that $\alpha$ falsifies. The top-level call of \textsc{Solve} applies \textsc{XorImplied} to the residual formula $\psi$ of \textsc{Simplify} when some clause of $\psi$ has more than two literals. \textsc{XorImplied} collects the equations that $\psi$ writes, for $2\le k\le5$, in one pass over the clauses, and it eliminates the linear system over $\mathrm{GF}(2)$ by Gaussian elimination with the rows stored as bit vectors. An exclusive-or of two rows is charged $2+\lfloor c/1024\rfloor$ work units, with $c$ the number of variables of the system, and the elimination is abandoned, and no clause is returned, when the charged work exceeds $G_{\mathrm x}=8\,000\,000$. If the system has no solution, \textsc{XorImplied} reports that it is inconsistent. Otherwise it brings the system to reduced row echelon form and, for every row with at most three variables $W$ and right-hand side $b$, it returns the $2^{|W|-1}$ clauses over $W$ that are falsified exactly by the assignments of $W$ with $\sum_{v\in W}\alpha(v)\not\equiv b\pmod 2$, omitting the clauses that $\psi$ already has. The residual formula is then simplified again with these clauses added.
+
+\begin{Lemma}[Exclusive-or constraints]
+\label{lem:xor}
+Let $\psi$ be a formula. Every model of $\psi$ satisfies every equation that $\psi$ writes. If the system of these equations has no solution, $\psi$ is unsatisfiable. Every clause returned by \textsc{XorImplied} is satisfied by every model of $\psi$, so $\psi$ and $\psi$ with these clauses have the same models. The stage runs in $O(\|\psi\|)$ expected time plus at most $G_{\mathrm x}$ work units, and the clauses returned have total size $O(\|\psi\|)$.
+\end{Lemma}
+\begin{proof}
+Let $\psi$ write $\bigoplus_{v\in V}v=b$. Every assignment $\alpha$ of $V$ with $\sum\alpha(v)\not\equiv b$ falsifies a clause of $\psi$, so no model of $\psi$ agrees with $\alpha$ on $V$; hence every model satisfies $\sum_{v\in V}v\equiv b$. A model of $\psi$ is therefore a solution of the system, and a system without solution shows that $\psi$ has no model. A row of the reduced system is a sum of equations of the system, so every solution of the system, and hence every model of $\psi$, satisfies it. A clause returned for a row with variables $W$ and right-hand side $b$ is falsified only by an assignment of $W$ with $\sum\alpha(v)\not\equiv b$, which no model of $\psi$ extends, so every model of $\psi$ satisfies the clause. For the cost, collecting the equations sorts the at most five literals of each clause of $\psi$ and hashes the result, which takes $O(\|\psi\|)$ expected time; the elimination stops after $G_{\mathrm x}$ units; there are at most as many rows as equations, which is at most $\|\psi\|$, and each row returns at most $4$ clauses of at most $3$ literals.
+\end{proof}
+
+\begin{Corollary}[The stage after the simplification]
+\label{cor:xor}
+Let $\psi'$ be the formula \textsc{Simplify} returns after the clauses of \textsc{XorImplied} are added to $\psi$, and $A'$ the literals that it commits. If \textsc{XorImplied} reports an inconsistent system, or \textsc{Simplify} reports a conflict, then $\psi$ is unsatisfiable. Otherwise $\psi$ is satisfiable if and only if $\psi'$ is, and every satisfying assignment of $\psi'$, extended by $A'$ and by arbitrary values for the other variables, satisfies $\psi$.
+\end{Corollary}
+\begin{proof}
+By Lemma~\ref{lem:xor}, $\psi$ and $\psi$ with the added clauses have the same models. Apply Lemma~\ref{lem:simplify} to the second.
+\end{proof}
+
+\subsection{Two-satisfiability}
+\label{sec:twosat}
+If every clause of the residual formula $\psi$ has at most two literals, hence exactly two by Lemma~\ref{lem:simplify}, \textsc{TwoSat} builds the implication graph with the arcs $\neg a\to b$ and $\neg b\to a$ for every clause $\{a,b\}$ and computes its strongly connected components by two depth-first passes. By the theorem of Aspvall, Plass and Tarjan~\cite{aspvall1979linear}, $\psi$ is satisfiable if and only if no variable has its two literals in one component, and in that case the literals whose component comes later in the topological order of the components form a satisfying assignment. The stage runs in $O(\|\psi\|)$ time, and it is exact.
+
+\subsection{The search for an independent dominating set without forbidden vertices}
+\label{sec:search}
+For a graph with adjacency lists on the vertices $0,\dots,n-1$ ($m_G$ edges) and a set of blocked (forbidden) vertices, \textsc{Search} (Algorithm~\ref{alg:search}) keeps an independent set $S$ that contains no blocked vertex and a count $\mathrm{dom}(v)=|N[v]\cap S|$ for every vertex. The vertex $v$ is \emph{undominated} if $\mathrm{dom}(v)=0$; $U$ denotes the set of the undominated vertices. Each vertex has a weight $w(v)$, initially $1$. The search starts from a maximal independent set of the unblocked vertices, taken in random order, and repeats the following step. A vertex $v$ is chosen uniformly in $U$. The candidates are the unblocked vertices of $N[v]$. With probability $p=0.02$ a candidate $z$ is chosen uniformly at random; otherwise $z$ is the candidate $c$ with the largest value of
+\[
+\mathrm{gain}(c)=[\mathrm{dom}(c)=0]\,w(c)+\sum_{y\in N(c),\ \mathrm{dom}(y)=0}w(y)\;-\sum_{y\notin N[c],\ \emptyset\neq N[y]\cap S\subseteq N(c)}w(y),
+\]
+that is, the weight of the vertices that $c$ would dominate minus the weight of the vertices that would become undominated by the removal of the neighbours of $c$ from $S$; ties go to the candidate that changed least recently. Then the neighbours of $z$ in $S$ are removed from $S$, $z$ is inserted, and the counts and $U$ are updated. After each step $w(y)$ grows by one for every $y\in U$, and when the sum of the weights exceeds $50\,n$ every weight is halved (and kept at least $1$). The search keeps the set $S$ with the fewest undominated vertices that it has met. Every scan of an adjacency list is charged to a counter of work units, which starts at $n+2m_G$, and the search stops when $U=\emptyset$ or when the counter exceeds
+\[
+\varepsilon\cdot\max\bigl(\beta\,(n+m_G),\,F\bigr),\qquad \beta=50,\quad F=400\,000,
+\]
+where $\varepsilon\ge1$ is the \emph{effort} given by the caller. The random generator is seeded with a fixed constant.
+
+A vertex whose whole closed neighbourhood is blocked can never be dominated; in that case the search returns its initial set at once. For the graph $G_\psi$ of a formula without the empty clause this does not happen, because the closed neighbourhood of a clause vertex holds the vertices of its literals.
+
+\begin{Lemma}[The search]
+\label{lem:search}
+Let the closed neighbourhood of every vertex hold an unblocked vertex. At every moment of \textsc{Search}, $S$ is an independent set without blocked vertices, $\mathrm{dom}(v)=|N[v]\cap S|$ for every $v$, and $U$ is the set of the undominated vertices. The set returned has $u$ undominated vertices, with $u$ the value reported, and it is an independent dominating set without blocked vertices if and only if $u=0$. The search takes $O(n+m_G+\varepsilon\max(\beta(n+m_G),F))$ time.
+\end{Lemma}
+\begin{proof}
+The initial set is independent and holds no blocked vertex, because a vertex is added only when it is unblocked and its count is zero. A candidate $z$ is unblocked. Before $z$ is inserted its neighbours in $S$ are removed, so $z$ has no neighbour in $S$ and $S$ stays independent. The counts of the neighbours of every removed or inserted vertex are updated in the same step, so the counts and $U$ stay exact. The set $S$ is dominating if and only if $U=\emptyset$; the search records a set only when the size of $U$ is smaller than the smallest size met, so the set returned has the reported number of undominated vertices. The candidate set of a chosen $v$ is not empty by hypothesis, and a set $S$ that contains a candidate of $v$ would dominate $v$, so $z\notin S$. Every step adds to the counter at least one unit, and the work of a step is within a constant factor of the units that it adds: the scoring of a candidate $c$ scans $\mathrm{adj}(c)$ a constant number of times and the lists of the neighbours of $c$ in $S$ once, the updates scan the lists of the removed and inserted vertices once, the increase of the weights costs $|U|$, a copy of $S$ costs $n$ and is charged $n$, and a halving costs $n$ and is charged $n$. A single step costs $O(n+m_G)$ at most. The loop ends when the counter exceeds the limit, so the total time is the initial $O(n+m_G)$, plus the limit, plus the cost of one last step.
+\end{proof}
+
+\subsection{Decoding and certification}
+\label{sec:decode}
+If \textsc{Search} on $G_\psi$ with the clause vertices blocked reports $u=0$, the literals of the set are read as an assignment (Theorem~\ref{thm:reduction}). The assignment is combined with the committed literals $A$ and checked against every clause of the formula: \textsc{Check} tries the assignment, its complement and the committed literals alone, each completed with all the remaining variables true or all false. The answer SATISFIABLE is returned only when a candidate satisfies every clause. The procedure \textsc{Solve} is called through a final gate, which accepts a satisfying assignment only if it is consistent and satisfies every clause of the input. If a candidate fails the check, the next stage runs.
+
+\subsection{Siriaisa on the graph with clause copies}
+\label{sec:siriaisa}
+If \textsc{Search} reports $u>0$, \textsc{Solve} builds the graph $G_{\psi,W}$ of the residual formula $\psi$ (Definition~\ref{def:copies}) and runs on it the Python code of Siriaisa 0.1.0~\cite{VegaSiriaisaPackage2026,VegaSiriaisa2026}, adapted to SatyPy as the subpackage \texttt{satypy.siriaisa}, an ensemble of strategies for the Minimum Independent Dominating Set problem: fourteen base strategies $c_0,\dots,c_{13}$ and five improvers $c_{14},\dots,c_{18}$. Every candidate is repaired into an independent dominating set and verified, and the returned set $c_{18}$ has $|c_{18}|\le|c_j|$ for every $j$. \textsc{Solve} gives Siriaisa the lower bound $N$ (Theorem~\ref{thm:copies}), so that a base strategy that reaches $N$ vertices is returned at once, and it sets the budgets of the improvers to $0$, so that the base strategies do the work. \textsc{Solve} also gives the literal vertices $X_\psi$ as the feedback vertex set of the strategy $c_0$, which is the following~\cite{VegaAlmostTree2026}. Let $X$ be a feedback vertex set of a graph $G$. For an independent set $I\subseteq X$, let $F_I$ be the set of the vertices outside $X$ with no neighbour in $I$, $D_I$ a minimum independent dominating set of the forest $G[F_I]$, computed by the tree dynamic program of Siriaisa, $P_I$ the set of the vertices of $X\setminus I$ with no neighbour in $I\cup D_I$, and $M_I$ a maximal independent set of $G[P_I]$; the \emph{choice} $I$ gives the set $S_I=I\cup D_I\cup M_I$. When $|X|\le8$, $c_0$ tries every independent subset $I$ of $X$; otherwise it tries $I=\emptyset$ and a greedy independent subset of $X$. In both cases it also tries the \emph{guided choices} taken from the other base strategies ($I=c_j\cap X$ for $c_1,\dots,c_{13}$, the vertices of $X$ chosen by most of them, made independent, $\emptyset$ and a greedy set), each with $S_I$ and with a re-solution of the forest $G-X$ conditioned on $I$. It returns the smallest set formed.
+
+\begin{Lemma}[The set of a choice]
+\label{lem:choice}
+For every independent set $I\subseteq X$, $S_I$ is an independent dominating set of $G$.
+\end{Lemma}
+\begin{proof}
+The sets $I$, $D_I$ and $M_I$ are independent. No vertex of $D_I\subseteq F_I$ has a neighbour in $I$; no vertex of $M_I\subseteq P_I$ has a neighbour in $I\cup D_I$. So $S_I$ is independent. A vertex of $N(I)$ is dominated by $I$. A vertex outside $X\cup N(I)$ is in $F_I$ and is dominated by $D_I$. A vertex of $X\setminus(I\cup N(I))$ either has a neighbour in $D_I$ or is in $P_I$, where it is dominated by the maximal independent set $M_I$.
+\end{proof}
+
+\begin{Theorem}[The certificate of $c_0$]
+\label{thm:c0}
+Let $\psi$ be a residual formula with $N$ variables, $X=X_\psi$ and $S$ the set that Siriaisa returns on $G_{\psi,W}$.
+\begin{enumerate}
+\item[(a)] For every satisfying assignment $\tau$ of $\psi$, the choice $I=D_\tau$ gives $S_I=D_\tau$, with $N$ vertices.
+\item[(b)] If $|S|\le N$, the literals of $S$ form a satisfying assignment of $\psi$.
+\item[(c)] If $2N\le8$, then $|S|\le N$ if and only if $\psi$ is satisfiable; so $|S|>N$ proves that $\psi$ is unsatisfiable.
+\item[(d)] If $2N>8$ and $\psi$ is satisfiable, then $|S|\le N$ whenever the set $D_\tau$ of a satisfying assignment $\tau$ is a guided choice.
+\end{enumerate}
+\end{Theorem}
+\begin{proof}
+(a) The set $D_\tau$ holds one literal vertex of each variable and is independent. Every clause copy is adjacent to the vertex of a literal of its clause that $\tau$ makes true, so $F_I=\emptyset$ and $D_I=\emptyset$; every literal vertex outside $D_\tau$ is adjacent to its complement in $D_\tau$, so $P_I=\emptyset$ and $M_I=\emptyset$. Hence $S_I=D_\tau$. (b) Theorem~\ref{thm:copies}. (c) If $2N\le8$, $c_0$ tries every independent subset of $X$, among them $D_\tau$ for a satisfying assignment $\tau$, so $|S|\le|c_0|\le N$ by (a); if $\psi$ is unsatisfiable, $|S|\ge N+W>N$ by Theorem~\ref{thm:copies}. (d) As in (c), with the choice $D_\tau$ among the guided choices.
+\end{proof}
+
+If Siriaisa returns a set with at most $N$ vertices, its literals are checked as in Section~\ref{sec:decode} and the answer is SATISFIABLE. If it returns more than $N$ vertices and $2N\le8$, the answer is UNSATISFIABLE by Theorem~\ref{thm:c0}(c). Otherwise the stage decides nothing.
+
+\subsection{Branching}
+\label{sec:branching}
+If \textsc{Search} reports $u>0$, the stage of Section~\ref{sec:siriaisa} decides nothing, and the depth is positive, the literals of the set found by \textsc{Search}, completed with false for the variables not in the set, give an assignment $\tau$. If $\tau$ satisfies $\psi$, it is checked and returned. Otherwise \textsc{Branch} takes a clause $C$ of $\psi$ with the fewest literals among the clauses falsified by $\tau$ and calls \textsc{Solve} on $\psi\wedge\ell$ with the depth reduced by one, for each literal $\ell\in C$ in the order of the variables.
+
+\begin{Lemma}[Branching]
+\label{lem:branch}
+For a clause $C$ of $\psi$, $\psi$ is satisfiable if and only if $\psi\wedge\ell$ is satisfiable for some $\ell\in C$.
+\end{Lemma}
+\begin{proof}
+A satisfying assignment of $\psi$ satisfies $C$, so it makes some $\ell\in C$ true and satisfies $\psi\wedge\ell$. A satisfying assignment of $\psi\wedge\ell$ satisfies $\psi$.
+\end{proof}
+
+\subsection{The procedure}
+\label{sec:procedure}
+\begin{algorithm}[H]
+\caption{\textsc{Solve}$(\varphi,\mathrm{depth},\varepsilon)$}
+\label{alg:solve}
+\begin{algorithmic}[1]
+\Require CNF formula $\varphi$, branching depth, effort $\varepsilon\ge1$
+\Ensure SATISFIABLE with a verified assignment, or UNSATISFIABLE
+\If{$\varphi$ has no clause} \Return SATISFIABLE \EndIf
+\If{$\varphi$ has the empty clause} \Return UNSATISFIABLE \EndIf
+\State $(\psi,A)\gets\textsc{Simplify}(\varphi)$; \textbf{if} conflict \textbf{then return} UNSATISFIABLE
+\If{$\psi$ has no clause} \Return \textsc{Check}$(\varphi,A,\emptyset)$ \EndIf
+\If{this is the top-level call \textbf{and} some clause of $\psi$ has more than two literals}
+\State $\mathcal E\gets\textsc{XorImplied}(\psi)$; \textbf{if} the system is inconsistent \textbf{then return} UNSATISFIABLE
+\State $(\psi,A')\gets\textsc{Simplify}(\psi\wedge\mathcal E)$; \textbf{if} conflict \textbf{then return} UNSATISFIABLE; $A\gets A\cup A'$
+\If{$\psi$ has no clause} \Return \textsc{Check}$(\varphi,A,\emptyset)$ \EndIf
+\EndIf
+\If{every clause of $\psi$ has two literals}
+\State \textbf{if} \textsc{TwoSat}$(\psi)$ finds no assignment \textbf{then return} UNSATISFIABLE
+\State \textbf{return} \textsc{Check}$(\varphi,A,\text{assignment})$
+\EndIf
+\State $G\gets G_\psi$; $S,u\gets\textsc{Search}(G,\ V_{\mathrm{cl}},\ \varepsilon)$ \Comment{Algorithm~\ref{alg:search}}
+\State \textbf{if} $u=0$ \textbf{and} \textsc{Check}$(\varphi,A,\text{literals of }S)$ succeeds \textbf{then return} SATISFIABLE
+\State $T\gets$ Siriaisa on $G_{\psi,W}$ (lower bound $N$, feedback vertex set $X_\psi$) \Comment{Section~\ref{sec:siriaisa}}
+\State \textbf{if} $|T|\le N$ \textbf{and} \textsc{Check}$(\varphi,A,\text{literals of }T)$ succeeds \textbf{then return} SATISFIABLE
+\State \textbf{if} $|T|>N$ \textbf{and} $2N\le8$ \textbf{then return} UNSATISFIABLE \Comment{Theorem~\ref{thm:c0}(c)}
+\If{$\mathrm{depth}>0$} \Comment{only with the branching option}
+\State $\tau\gets$ literals of $S$ completed with false; $\mathcal F\gets$ clauses of $\psi$ falsified by $\tau$
+\If{$\mathcal F=\emptyset$} \Return \textsc{Check}$(\varphi,A,\tau)$ \EndIf
+\State $C\gets$ a clause of $\mathcal F$ with the fewest literals
+\For{each literal $\ell\in C$, in the order of the variables}
+\State $r\gets\textsc{Solve}(\psi\wedge\ell,\ \mathrm{depth}-1,\ 1)$
+\State \textbf{if} $r$ is SATISFIABLE and \textsc{Check}$(\varphi,A,r)$ succeeds \textbf{then return} SATISFIABLE
+\EndFor
+\State \textbf{if} every branch returned UNSATISFIABLE \textbf{then return} UNSATISFIABLE
+\EndIf
+\State \Return UNSATISFIABLE \Comment{assumed: the search is complete (Definition~\ref{def:complete})}
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{\textsc{Search}$(G,B,\varepsilon)$}
+\label{alg:search}
+\begin{algorithmic}[1]
+\Require Graph $G$ on $n$ vertices and $m_G$ edges, blocked set $B$, effort $\varepsilon\ge1$
+\Ensure Independent set $S\subseteq V\setminus B$ and the number $u$ of its undominated vertices
+\State $\mathrm{limit}\gets\varepsilon\max(50\,(n+m_G),\,400\,000)$; $\mathrm{work}\gets n+2m_G$
+\State $S\gets$ maximal independent set of $V\setminus B$ in random order; $w\gets\mathbf 1$; $U\gets$ undominated vertices; $\mathrm{best}\gets S$
+\While{$U\neq\emptyset$ \textbf{and} $\mathrm{work}\le\mathrm{limit}$}
+\State choose $v\in U$ uniformly; $K\gets N[v]\setminus B$
+\State $z\gets$ uniform in $K$ with probability $0.02$, otherwise the candidate of $K$ with the largest $\mathrm{gain}$
+\State remove $N(z)\cap S$ from $S$; insert $z$ into $S$; update the counts and $U$
+\State \textbf{if} $|U|<|U(\mathrm{best})|$ \textbf{then} $\mathrm{best}\gets S$
+\State $w(y)\gets w(y)+1$ for $y\in U$; halve all weights if $\sum w>50\,n$
+\EndWhile
+\State \Return $\mathrm{best}$ and its number of undominated vertices
+\end{algorithmic}
+\end{algorithm}
+
+Let
+\[
+d^*=\max\bigl(2,\lfloor\log_3(m+N)\rfloor\bigr),\quad k=\max\bigl(3,\max_i|C_i|\bigr),\quad R=\sum_{j=0}^{d^*}k^j,\quad e_0=\max\bigl(1+2d^*,\lceil R/10\rceil\bigr).
+\]
+The top-level call is $\textsc{Solve}(\varphi,d,e_0)$, with $d=0$ by default and $d=d^*$ with the branching option (the option \texttt{-{}-branching} of the commands \texttt{saty}, \texttt{batch\_saty} and \texttt{test\_saty}). In both cases the search of the whole formula, which is run once, has effort $e_0$, and every search of a branch has effort $1$. The XOR stage is run by the top-level call only. Without branching the top-level call is the only call, and it returns at the last line of Algorithm~\ref{alg:solve} whenever the search reports $u>0$ and the stage of Section~\ref{sec:siriaisa} decides nothing.
+
+\section{What Is Proved and What Is Assumed}
+\label{sec:correctness}
+\begin{Theorem}[Answers SATISFIABLE]
+\label{thm:sat}
+If \textsc{Solve} returns SATISFIABLE with an assignment, the assignment is consistent and satisfies every clause of the input formula.
+\end{Theorem}
+\begin{proof}
+\textsc{Solve} returns SATISFIABLE only after \textsc{Check} or the final gate of Section~\ref{sec:decode} has verified the assignment against every clause of the formula at hand, and the answer of a branch is verified again against the formula of the caller.
+\end{proof}
+
+A call of \textsc{Solve} is \emph{exact} if it returns UNSATISFIABLE at the empty clause, at a conflict of \textsc{Simplify}, at the XOR stage (an inconsistent system or a conflict of the second simplification), at the 2-SAT stage, at the certificate of $c_0$ (Theorem~\ref{thm:c0}(c)), or after all its branches returned UNSATISFIABLE and were exact. A \emph{leaf} is a call that runs \textsc{Search}, finds $u>0$, and returns UNSATISFIABLE by the last line of Algorithm~\ref{alg:solve} (because the depth is $0$, which is the case of the top-level call by default, or a branch was not decided); a leaf is not exact.
+
+\begin{Definition}[Complete search]
+\label{def:complete}
+The search is \emph{complete} on a formula $\psi$ if, whenever $\psi$ is satisfiable, \textsc{Search} on $G_\psi$ with the clause vertices blocked reports $u=0$.
+\end{Definition}
+
+\begin{Theorem}[Answers UNSATISFIABLE]
+\label{thm:unsat}
+If the top-level call of \textsc{Solve} on $\varphi$ is exact, $\varphi$ is unsatisfiable. If it returns UNSATISFIABLE and the search is complete on the formula of every leaf, $\varphi$ is unsatisfiable.
+\end{Theorem}
+\begin{proof}
+An empty clause makes a formula unsatisfiable; a conflict of \textsc{Simplify} shows it by Lemma~\ref{lem:simplify}; the XOR stage is exact by Corollary~\ref{cor:xor}; the 2-SAT stage is exact by the theorem of Aspvall, Plass and Tarjan; the certificate of $c_0$ is exact by Theorem~\ref{thm:c0}(c). If all the branches of a call on $\psi$ are unsatisfiable, $\psi\wedge\ell$ is unsatisfiable for every literal $\ell$ of a clause of $\psi$, so $\psi$ is unsatisfiable by Lemma~\ref{lem:branch}, and the formula of the call is unsatisfiable if and only if $\psi$ is by Lemma~\ref{lem:simplify}. At a leaf, \textsc{Search} reported $u>0$; if $\psi$ were satisfiable, completeness would give $u=0$. So the formula of a leaf is unsatisfiable under completeness, and induction on the depth of the recursion gives both statements.
+\end{proof}
+
+The implementation also provides a setting, \texttt{ASSUME\_SEARCH\_COMPLETE}, whose value False makes a leaf return UNKNOWN instead; with that setting every answer UNSATISFIABLE is exact. The default value is True, so that, with or without the branching option, every answer is SATISFIABLE or UNSATISFIABLE.
+
+\begin{Proposition}[Completeness for two or three literals per clause]
+\label{prop:assumption}
+Suppose that the search with effort $1$ and its fixed seed is complete on every formula whose clauses have two or three literals. Then satisfiability of formulas with at most three literals per clause is decided in $O(\|\varphi\|+N\log N+F)$ time, and $\mathrm{P}=\mathrm{NP}$.
+\end{Proposition}
+\begin{proof}
+Let $\varphi$ be a formula whose clauses have at most three literals. Run \textsc{Simplify}; by Lemma~\ref{lem:simplify} it takes $O(\|\varphi\|)$ time and the residual formula $\psi$ has clauses of two or three literals. Decide $\psi$ by \textsc{TwoSat} if it has only clauses of two literals. Otherwise run \textsc{Search} with effort $1$ on $G_\psi$ with the clause vertices blocked, which takes $O(\|\varphi\|+N\log N+F)$ time by Lemma~\ref{lem:search} and Proposition~\ref{prop:size}. If $u=0$ the formula is satisfiable by Theorem~\ref{thm:reduction}. If $u>0$ then $\psi$ is unsatisfiable, since otherwise completeness would give $u=0$. So satisfiability of formulas with at most three literals per clause, which is NP-complete~\cite{cook1971complexity}, is in P.
+\end{proof}
+
+Hence a proof that the search is complete on the formulas with two or three literals per clause would prove $\mathrm{P}=\mathrm{NP}$. We do not claim it.
+
+\section{The Subpackage \texttt{satypy.siriaisa} and Siriaisa Applied Directly}
+\label{sec:direct}
+The subpackage \texttt{satypy.siriaisa} is the code of Siriaisa 0.1.0~\cite{VegaSiriaisaPackage2026} with one addition: the function \texttt{find\_\allowbreak independent\_\allowbreak dominating\_\allowbreak set} takes the arguments \texttt{forbidden}, \texttt{info} and \texttt{effort}, and when \texttt{forbidden} is given it runs \textsc{Search} (Section~\ref{sec:search}, module \texttt{forbidden\_\allowbreak search}) with the forbidden vertices blocked, in place of the ensemble of strategies; without \texttt{forbidden} it returns $c_{18}$, as Siriaisa does. Table~\ref{tab:subpackage} lists the two calls that \textsc{Solve} makes. This section compares the problem that \textsc{Solve} gives to the first call, an independent dominating set without clause vertices, with the problem of a minimum independent dominating set of the same graphs, which is the problem that Siriaisa approximates.
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{p{4.2cm}p{2.5cm}p{4.0cm}p{4.0cm}}
+\toprule
+Call & Graph & Problem & Result used by \textsc{Solve} \\
+\midrule
+\texttt{find\_\allowbreak independent\_\allowbreak dominating\_\allowbreak set} with \texttt{forbidden} $=V_{\mathrm{cl}}$ & $G_\psi$, $2N+m$ vertices & independent dominating set without clause vertices & $u=0$ gives a satisfying assignment \\
+\texttt{final\_\allowbreak candidates} with \texttt{lower\_bound} $=N$ and \texttt{modulator} $=X_\psi$ & $G_{\psi,W}$, $2N+Wm$ vertices & minimum independent dominating set & $|T|\le N$ gives a satisfying assignment \\
+\bottomrule
+\end{tabular}
+\caption{The two calls of \textsc{Solve} to the subpackage \texttt{satypy.siriaisa}; $V_{\mathrm{cl}}$ is the set of the clause vertices and $X_\psi$ the set of the literal vertices.}
+\label{tab:subpackage}
+\end{table}
+
+For $t\ge1$ we write $G_{\varphi,t}$ for the graph of Definition~\ref{def:copies} with $t$ copies $c_i^1,\dots,c_i^t$ of every clause vertex in place of $W$; so $G_{\varphi,1}$ is $G_\varphi$ and $G_{\varphi,W}$ is the graph of Section~\ref{sec:copies}. Its clause vertices are the copies, and $i(G)$ denotes the minimum size of an independent dominating set of a graph $G$.
+
+\begin{Proposition}[Sets without clause vertices]
+\label{prop:forbidden}
+Let $\varphi$ be a CNF formula with $N$ variables and $t\ge1$.
+\begin{enumerate}
+\item[(a)] For every satisfying assignment $\tau$ of $\varphi$, $D_\tau$ is an independent dominating set of $G_{\varphi,t}$ without clause vertices. Every independent dominating set $D$ of $G_{\varphi,t}$ without clause vertices is $D_\tau$ for the satisfying assignment $\tau$ that makes true the literals of $D$, and $|D|=N$. The map $\tau\mapsto D_\tau$ is injective. Hence $\varphi$ is satisfiable if and only if $G_{\varphi,t}$ has an independent dominating set without clause vertices.
+\item[(b)] For every assignment $\tau$, the vertices of $G_{\varphi,t}$ that are neither in $D_\tau$ nor adjacent to a vertex of $D_\tau$ are exactly the copies $c_i^r$ of the clauses $C_i$ that $\tau$ falsifies.
+\item[(c)] For every clause $C$ of $\varphi$, $\varphi$ is satisfiable if and only if it has a satisfying assignment that makes true a literal of $C$.
+\end{enumerate}
+\end{Proposition}
+\begin{proof}
+(a) The proof of Theorem~\ref{thm:reduction} applies with every clause vertex replaced by its $t$ copies, which have the same neighbours; the satisfaction of a clause uses one copy, which exists because $t\ge1$. (b) A literal vertex $[\ell]$ is in $D_\tau$ when $\ell$ is true, and it is adjacent to $[\neg\ell]\in D_\tau$ otherwise. A copy $c_i^r$ is not in $D_\tau$, and its neighbours are the vertices of the literals of $C_i$, so it has a neighbour in $D_\tau$ if and only if $\tau$ makes true a literal of $C_i$. (c) Lemma~\ref{lem:branch}.
+\end{proof}
+
+By Proposition~\ref{prop:forbidden}(a) with $t=1$, the first call of Table~\ref{tab:subpackage} has a solution exactly when $\psi$ is satisfiable, on a graph with $2N+m$ vertices, and by Proposition~\ref{prop:forbidden}(b) the number $u$ that \textsc{Search} reports for a set $D_\tau$ is the number of clauses that $\tau$ falsifies (Proposition~\ref{prop:walk}(b)). The next two formulas show what the size of an independent dominating set of $G_{\varphi,t}$, without the restriction on clause vertices, tells about satisfiability.
+
+\begin{Definition}[Two formulas]
+\label{def:twoformulas}
+For $N\ge0$ let $\sigma_N$ be the formula over the variables $x_0,\dots,x_N$ with the clauses $x_0$ and $x_0\vee x_j$ for $j=1,\dots,N$, and let $\upsilon_N=\sigma_N\wedge\neg x_0$. For $t\ge1$ let
+\[
+A_{N,t}=\{[\neg x_0],[x_1],\dots,[x_N]\}\cup\{c^1,\dots,c^t\},\qquad B_{N,t}=\{[x_0],[x_1],\dots,[x_N]\}\cup\{d^1,\dots,d^t\},
+\]
+where $c^1,\dots,c^t$ are the copies of the clause $x_0$ in $G_{\sigma_N,t}$ and $d^1,\dots,d^t$ the copies of the clause $\neg x_0$ in $G_{\upsilon_N,t}$.
+\end{Definition}
+
+\begin{Proposition}[Siriaisa applied directly]
+\label{prop:direct}
+Let $N\ge0$ and $t\ge1$.
+\begin{enumerate}
+\item[(a)] $\sigma_N$ is satisfied by the assignment that makes every variable true, and $A_{N,t}$ is an independent dominating set of $G_{\sigma_N,t}$ with $N+1+t$ vertices.
+\item[(b)] $\upsilon_N$ is unsatisfiable, and $B_{N,t}$ is an independent dominating set of $G_{\upsilon_N,t}$ with $N+1+t$ vertices.
+\item[(c)] Every independent dominating set of $G_{\sigma_N,t}$ has at least $N+1$ vertices, so $i(G_{\sigma_N,t})=N+1$ and $|A_{N,t}|\le|C|+t$ for every independent dominating set $C$ of $G_{\sigma_N,t}$.
+\end{enumerate}
+\end{Proposition}
+\begin{proof}
+(a) Every clause of $\sigma_N$ contains $x_0$. The literal vertices of $A_{N,t}$ belong to different variables, and the copies of the clause $x_0$ are adjacent only to $[x_0]\notin A_{N,t}$; so $A_{N,t}$ is independent. A literal vertex outside $A_{N,t}$ is adjacent to the literal vertex of its complement, which is in $A_{N,t}$. A copy of a clause $x_0\vee x_j$ with $j\ge1$ is adjacent to $[x_j]\in A_{N,t}$. The $N+1$ literal vertices and the $t$ copies are distinct.
+
+(b) The clauses $x_0$ and $\neg x_0$ cannot both be satisfied. The literal vertices of $B_{N,t}$ belong to different variables, and the copies of $\neg x_0$ are adjacent only to $[\neg x_0]\notin B_{N,t}$; so $B_{N,t}$ is independent. A vertex $[\neg x_j]$ is adjacent to $[x_j]\in B_{N,t}$, and a copy of a clause $x_0$ or $x_0\vee x_j$ is adjacent to $[x_0]\in B_{N,t}$.
+
+(c) No clause of $\sigma_N$ contains a negative literal, so the neighbours of $[\neg x_j]$ are $[x_j]$ only. An independent dominating set $C$ dominates $[\neg x_j]$, so it contains $[x_j]$ or $[\neg x_j]$, for each of the $N+1$ variables; hence $|C|\ge N+1$. The set of the assignment that makes every variable true has $N+1$ vertices (Proposition~\ref{prop:forbidden}(a)), so $i(G_{\sigma_N,t})=N+1$, and $|A_{N,t}|=N+1+t\le|C|+t$.
+\end{proof}
+
+\begin{Corollary}[Guarantees on the size]
+\label{cor:direct}
+Let $N\ge0$, $t\ge1$, $n'=N+1$ the number of variables of $\sigma_N$ and $\upsilon_N$, and $X$ the set of the $2n'$ literal vertices.
+\begin{enumerate}
+\item[(a)] If $t\le2n'$, the set $A_{N,t}$ satisfies $|A_{N,t}|\le i(G_{\sigma_N,t})+|X|$, the additive bound of the strategy $c_0$ with the feedback vertex set $X$~\cite{VegaAlmostTree2026}; it contains clause copies, so it is not the set $D_\tau$ of an assignment; and $|A_{N,t}|=|B_{N,t}|$, where $B_{N,t}$ is an independent dominating set of the graph of the unsatisfiable formula $\upsilon_N$.
+\item[(b)] If $\rho\ge1+t/n'$, the set $A_{N,t}$ satisfies $|A_{N,t}|\le\rho\,i(G_{\sigma_N,t})$, and again $|A_{N,t}|=|B_{N,t}|$. With $t=1$, the graph $G_\varphi$ of Definition~\ref{def:graph}, this holds for every $\rho\ge1+1/n'$.
+\end{enumerate}
+So a procedure that returns, on every graph $G_{\varphi,t}$, an independent dominating set within either guarantee may return sets of the same size $N+1+t$ on $G_{\sigma_N,t}$ and on $G_{\upsilon_N,t}$, and no test on the size of the returned set alone tells $\sigma_N$ from $\upsilon_N$.
+\end{Corollary}
+\begin{proof}
+By Proposition~\ref{prop:direct}, $|A_{N,t}|=n'+t$, $i(G_{\sigma_N,t})=n'$ and $|B_{N,t}|=n'+t$. (a) $n'+t\le n'+2n'=i(G_{\sigma_N,t})+|X|$. (b) $n'+t\le\rho n'$.
+\end{proof}
+
+The size of a set within a factor $\rho$ of the minimum decides satisfiability when $\rho N<t$, and the size of a set within $i(G)+c|X|$ when $N+2cN<t$~\cite{VegaAlmostTree2026}; on a formula with $m$ clauses this takes a graph $G_{\varphi,t}$ with $2N+mt$ vertices, $mt>\rho Nm$ in the first case and $mt>(1+2c)Nm$ in the second. \textsc{Solve} builds $G_{\psi,W}$ with $W=\max_i|C_i|$, so for residual formulas of $3$-CNF formulas $W\le3$ and $W\le 2N$ whenever $N\ge2$, the case of Corollary~\ref{cor:direct}(a); there the stage of Section~\ref{sec:siriaisa} uses the size of $T$ only through Theorem~\ref{thm:copies} ($|T|\le N$) and Theorem~\ref{thm:c0}(c) ($2N\le8$). The first call of Table~\ref{tab:subpackage} uses no guarantee on the size: by Proposition~\ref{prop:forbidden}(a) every independent dominating set without clause vertices has $N$ vertices and is a satisfying assignment.
+
+\section{Running Time}
+\label{sec:runtime}
+\begin{Theorem}[Running time]
+\label{thm:runtime}
+Let $\varphi$ have $N$ variables, $m$ clauses, $L$ literal occurrences, size $\|\varphi\|=L+m$, and let $d^*$, $k$, $R$ and $e_0$ be as in Section~\ref{sec:procedure}. Let $d\in\{0,d^*\}$ be the depth of the top-level call and $R_d=\sum_{j=0}^{d}k^j$, so that $R_0=1$ and $R_{d^*}=R$. The call $\textsc{Solve}(\varphi,d,e_0)$ runs \textsc{Search} and the stage of Section~\ref{sec:siriaisa} at most $R_d$ times each, the total effort of the searches is at most $e_0+R_d-1\le2R$, and it takes $O\bigl((e_0+R_d)\,(k\|\varphi\|+N\log N+F)\bigr)$ expected time, with $F=400\,000$, which is $O\bigl(R\,(k\|\varphi\|+N\log N+F)\bigr)$ with and without the branching option. Moreover $R\le\tfrac32\,(N+m+9)^{\log_3k}$.
+\end{Theorem}
+\begin{proof}
+Every branch adds one unit clause, and the recursion has depth at most $d$. A call branches on a clause of the residual formula, which has at most $k$ literals because the clauses of the residual formula are clauses of the input with some literals removed; hence a call has at most $k$ children, and the recursion has at most $\sum_{j=0}^dk^j=R_d$ calls. Every call runs \textsc{Simplify} and builds $G_\psi$, with $\|\psi\|\le\|\varphi\|+2d$ and $O(\|\varphi\|+N\log N)$ expected time by Lemma~\ref{lem:simplify} and Proposition~\ref{prop:size}; it runs \textsc{Check} and the test for falsified clauses, each in $O(\|\varphi\|+d)$ time, and sorts the literals of the branching clause; and it runs \textsc{Search} once, in $O(\|\varphi\|+\varepsilon F+\varepsilon\|\varphi\|)$ time by Lemma~\ref{lem:search} and Proposition~\ref{prop:size}, since $n+m_G=3N+m+L\le 3\|\varphi\|$. A call that reaches the stage of Section~\ref{sec:siriaisa} builds $G_{\psi,W}$, with $W\le k$, in $O(k\|\varphi\|+N\log N)$ expected time by Proposition~\ref{prop:copiessize}, and runs Siriaisa on it. The base strategies of Siriaisa other than $c_0$ run in $O(n'+m')$ expected time on a graph with $n'$ vertices and $m'$ edges~\cite[Theorem~5.2]{VegaSiriaisa2026}, and $c_0$ forms a constant number of sets, each in $O(n'+m')$ time~\cite{VegaAlmostTree2026}: at most $3^4$ when $2N\le8$ (an independent subset of $X_\psi$ takes for each variable no literal vertex, one or the other) and two otherwise, and at most $32$ for the guided choices (at most $16$ choices, two sets each); the improvers have budget $0$. Here $n'+m'=3N+W(m+L)\le3N+k\|\varphi\|$. The top-level call also runs the XOR stage once, which takes $O(\|\varphi\|)$ expected time and at most $G_{\mathrm x}=8\,000\,000=20F$ work units by Lemma~\ref{lem:xor}, and the second simplification, which takes $O(\|\varphi\|)$ time by Lemma~\ref{lem:simplify}. The top-level call has $\varepsilon=e_0$ and the other calls have $\varepsilon=1$, so the sum of the efforts is at most $e_0+R_d-1\le 2R$, because $e_0\le\max(1+2d^*,R/10+1)\le R$ and $R_d\le R$. The total is $O((e_0+R_d)(k\|\varphi\|+N\log N+F))$, and $e_0+R_d\le2R$. Finally $3^{d^*}\le\max(9,N+m)\le N+m+9$, so $k^{d^*}=(3^{d^*})^{\log_3k}\le(N+m+9)^{\log_3k}$ and $R<\frac{k}{k-1}k^{d^*}\le\frac32k^{d^*}$.
+\end{proof}
+
+\begin{Corollary}[Formulas with at most three literals per clause]
+\label{cor:runtime3}
+If every clause has at most three literals, then $k=3$, $R=(3^{d^*+1}-1)/2\le\frac32(N+m+9)$, and \textsc{Solve} takes $O\bigl((N+m)(\|\varphi\|+N\log N+F)\bigr)$ expected time, with and without the branching option.
+\end{Corollary}
+
+\begin{Remark}[Large formulas]
+\label{rem:large}
+For a formula with $N$ variables, $m$ clauses of three literals and $L=3m$, the graph has $n+m_G=3N+4m$ elements, and without branching the only search, that of the top-level call, uses at most $e_0\max(50\,(3N+4m),F)$ work units. For the formulas with $N=400$ variables of Section~\ref{sec:large}, $m=1708$ gives $d^*=6$, $R=1093$, $e_0=110$ and the bound $4.42\cdot10^7$ units, and the unsatisfiable formula of that size took $6.252$ s; $m=1800$ gives $d^*=7$, $R=3280$, $e_0=328$ and the bound $1.38\cdot10^8$ units, and the three formulas of that size took $15.354$ s, $15.579$ s and $15.771$ s. For $N=10^5$ variables and $m=4.27\cdot10^5$ clauses, $d^*=11$, $R=265\,720$, $e_0=26\,572$, and the bound is $2.67\cdot10^{12}$ units, which is about $19\,000$ times larger than for $m=1800$; with the branching option the searches use at most $2R\max(50\,(3N+4m),F)=5.34\cdot10^{13}$ units by Theorem~\ref{thm:runtime}. Hence running SatyPy on large formulas is not practical.
+\end{Remark}
+
+\section{Experiments}
+\label{sec:experiments}
+All experiments use SatyPy 0.0.7 with its default setting, without the branching option, so that the top-level call has depth $0$. The formulas of Sections~\ref{sec:small}, \ref{sec:random}, \ref{sec:large} and~\ref{sec:counter} are decided by the scripts \texttt{small\_formulas.py}, \texttt{medium\_formulas.py}, \texttt{large\_formulas.py} and \texttt{counterexample\_search.py} of the folder \texttt{car/} of the repository, which the script \texttt{run\_all.py} runs one after another with their default arguments. The scripts were written with Claude Sonnet 5.5 and Claude Opus 5.5 (Anthropic) and run by the author; they import the repository's own \texttt{satypy/}, so they run whether or not the package is installed. Their environment is Windows 11 and Python 3.12. The formulas of Section~\ref{sec:aim} are decided by the command \texttt{batch\_saty} of the package \texttt{satypy} 0.0.7 installed from PyPI, with the option for the log file, in a Linux environment with Python 3.13. Wall-clock times are machine dependent and include the whole call of \texttt{algorithm.solve}. Random formulas are built by \texttt{utils.random\_formula}: every clause has $3$ distinct variables with independent random signs, and the seed is $2026$.
+
+\subsection{Small formulas against exhaustive search}
+\label{sec:small}
+The script \texttt{small\_formulas.py} decides each formula with SatyPy and by exhaustive search over all assignments, and compares the answers. The instances are the eight small DIMACS files of the folders \texttt{benchmarks/simple} and \texttt{benchmarks/test\_formulas} (at most $10$ variables) and $180$ random $3$-CNF formulas with $N\in\{3,4,5\}$ variables and $m\in\{1,\dots,12\}$ clauses, five formulas for each pair $(N,m)$. Table~\ref{tab:small} gives the results.
+\begin{table}[H]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Formulas & Number & SAT & UNSAT & Correct & Simplification & XOR & First search & Branching \\
+\midrule
+DIMACS files & 8 & 7 & 1 & 8 & 4 & 1 & 3 & 0 \\
+random $3$-CNF & 180 & 178 & 2 & 180 & 66 & 2 & 112 & 0 \\
+total & 188 & 185 & 3 & 188 & 70 & 3 & 115 & 0 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Small formulas: the answers of SatyPy against exhaustive search, and the stage that decided each formula (file \texttt{small\_formulas\_results.csv}).}
+\label{tab:small}
+\end{table}
+All $188$ answers coincide with the exhaustive search. The $115$ formulas that reach the graph $G_\psi$ have between $8$ and $28$ vertices, between $9$ and $54$ edges and maximum degree at most $11$, and the first search reported $u=0$ on each of them. The three formulas answered UNSATISFIABLE (one file and two random formulas) are decided by the XOR stage. The slowest of the $188$ calls takes $0.011$ s and the sum of the times is $0.053$ s.
+
+\subsection{Random $3$-CNF formulas against MiniSat}
+\label{sec:random}
+The script \texttt{medium\_formulas.py} decides random $3$-CNF formulas with $N\in\{30,50,75\}$ variables and $m=\mathrm{round}(rN)$ clauses for $r\in\{3.0,4.0,4.27,4.5\}$, five formulas for each pair $(N,r)$, with SatyPy and with MiniSat 2.2~\cite{een2003extensible} through python-sat~\cite{ignatiev2018pysat} with a budget of $10^6$ conflicts. The ratio $4.27$ lies in the region where random $3$-CNF formulas change from satisfiable to unsatisfiable~\cite{crawford1996experimental}. A formula that MiniSat does not finish has no reference answer, and a SatyPy answer SATISFIABLE is always checked against the formula. Table~\ref{tab:medium} gives the results.
+\begin{table}[H]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{rrrcccrr}
+\toprule
+$N$ & $r$ & Formulas & MiniSat SAT/UNSAT/none & SatyPy SAT/UNSAT & Agree/decided & SatyPy time (s) & MiniSat max (s) \\
+\midrule
+30 & 3 & 5 & 5/0/0 & 5/0 & 5/5 & 0.001--0.004 & 0.025 \\
+30 & 4 & 5 & 4/1/0 & 4/1 & 5/5 & 0.000--0.565 & 0.000 \\
+30 & 4.27 & 5 & 1/4/0 & 1/4 & 5/5 & 0.016--0.566 & 0.000 \\
+30 & 4.5 & 5 & 4/1/0 & 4/1 & 5/5 & 0.002--0.560 & 0.001 \\
+50 & 3 & 5 & 5/0/0 & 5/0 & 5/5 & 0.003--0.005 & 0.001 \\
+50 & 4 & 5 & 3/2/0 & 3/2 & 5/5 & 0.004--1.565 & 0.000 \\
+50 & 4.27 & 5 & 4/1/0 & 4/1 & 5/5 & 0.000--1.621 & 0.000 \\
+50 & 4.5 & 5 & 2/3/0 & 2/3 & 5/5 & 0.000--1.618 & 0.001 \\
+75 & 3 & 5 & 5/0/0 & 5/0 & 5/5 & 0.000--0.018 & 0.000 \\
+75 & 4 & 5 & 4/1/0 & 4/1 & 5/5 & 0.000--1.677 & 0.016 \\
+75 & 4.27 & 5 & 4/1/0 & 4/1 & 5/5 & 0.007--1.668 & 0.001 \\
+75 & 4.5 & 5 & 2/3/0 & 2/3 & 5/5 & 0.006--1.753 & 0.016 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Random $3$-CNF formulas with $N$ variables and $\mathrm{round}(rN)$ clauses: the references of MiniSat (SAT/UNSAT/none), the answers of SatyPy, the number of formulas on which SatyPy agrees with MiniSat among those that MiniSat decided, the range of the times of SatyPy and the largest time of MiniSat (file \texttt{medium\_formulas\_results.csv}).}
+\label{tab:medium}
+\end{table}
+MiniSat finishes all $60$ formulas ($43$ satisfiable, $17$ unsatisfiable) and SatyPy agrees on all of them. Every answer SATISFIABLE is found by the first search ($43$ formulas), and every answer UNSATISFIABLE is returned by the top-level call as a leaf ($17$ formulas), after the first search ended with $u=1$ ($16$ formulas) or $u=2$ (one formula) and the stage of Section~\ref{sec:siriaisa} returned more than $N$ vertices without the certificate of $c_0$. The graphs $G_\psi$ have between $150$ and $488$ vertices and between $300$ and $1089$ edges. The slowest call of SatyPy takes $1.753$ s and the slowest of MiniSat $0.025$ s.
+
+\subsection{Larger random formulas}
+\label{sec:large}
+The script \texttt{large\_formulas.py} runs the same experiment with $N\in\{100,200,400\}$, three formulas for each pair $(N,r)$ and a budget of $2\cdot10^6$ conflicts for MiniSat. Table~\ref{tab:large} gives the results.
+\begin{table}[H]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{rrrcccrr}
+\toprule
+$N$ & $r$ & Formulas & MiniSat SAT/UNSAT/none & SatyPy SAT/UNSAT & Agree/decided & SatyPy time (s) & MiniSat max (s) \\
+\midrule
+100 & 3 & 3 & 3/0/0 & 3/0 & 3/3 & 0.006--0.010 & 0.033 \\
+100 & 4 & 3 & 3/0/0 & 3/0 & 3/3 & 0.009--0.739 & 0.001 \\
+100 & 4.27 & 3 & 2/1/0 & 2/1 & 3/3 & 0.021--1.819 & 0.002 \\
+100 & 4.5 & 3 & 0/3/0 & 0/3 & 3/3 & 1.784--1.821 & 0.001 \\
+200 & 3 & 3 & 3/0/0 & 3/0 & 3/3 & 0.015--0.016 & 0.000 \\
+200 & 4 & 3 & 2/1/0 & 2/1 & 3/3 & 0.028--5.206 & 0.253 \\
+200 & 4.27 & 3 & 1/2/0 & 1/2 & 3/3 & 0.189--5.262 & 0.186 \\
+200 & 4.5 & 3 & 0/3/0 & 0/3 & 3/3 & 5.029--5.259 & 0.078 \\
+400 & 3 & 3 & 3/0/0 & 3/0 & 3/3 & 0.042--0.049 & 0.000 \\
+400 & 4 & 3 & 3/0/0 & 3/0 & 3/3 & 0.057--0.238 & 1.482 \\
+400 & 4.27 & 3 & 1/0/2 & 2/1 & 1/1 & 2.210--6.252 & 18.115 \\
+400 & 4.5 & 3 & 0/0/3 & 0/3 & 0/0 & 15.354--15.771 & 18.246 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{The same experiment for larger formulas (file \texttt{large\_formulas\_results.csv}); for $N=400$ and $r\ge4.27$ MiniSat does not finish within the conflict budget on five formulas.}
+\label{tab:large}
+\end{table}
+MiniSat finishes $31$ of the $36$ formulas ($21$ satisfiable and $10$ unsatisfiable), and SatyPy agrees on these $31$. For the five formulas with $N=400$ and $r\ge4.27$ that MiniSat does not finish, SatyPy answers SATISFIABLE with a verified assignment on one and UNSATISFIABLE on four. Again every answer SATISFIABLE is found by the first search ($22$ formulas), and every answer UNSATISFIABLE is returned by the top-level call as a leaf ($14$ formulas), after the first search ended with $u$ between $1$ and $6$. The graphs $G_\psi$ have between $493$ and $2600$ vertices and between $984$ and $5800$ edges. The slowest call of SatyPy takes $15.771$ s and the slowest of MiniSat $18.246$ s.
+
+\subsection{The DIMACS \texttt{aim} benchmark}
+\label{sec:aim}
+The folder \texttt{benchmarks/file-dimacs-aim} holds the $72$ formulas \texttt{aim-}$N$\texttt{-}$r$\texttt{-}$s$\texttt{-}$j$\texttt{.cnf} of the DIMACS satisfiability challenge, with $N\in\{50,100,200\}$ variables, $m=rN$ clauses of three literals, $r\in\{1.6,2.0,3.4,6.0\}$, and $j\in\{1,2,3,4\}$. In the name, $s$ is \texttt{no} for an unsatisfiable formula and \texttt{yes1} for a satisfiable formula with exactly one solution; the instances \texttt{no} exist for $r\in\{1.6,2.0\}$ and the instances \texttt{yes1} for all four ratios~\cite{aimdimacs}. The command \texttt{batch\_saty} with the option \texttt{-l} solved the folder and wrote the stages of every formula to the file \texttt{app.log}. The log lists the formulas in the order of their sorted file names, and the numbers of variables and clauses of its $72$ entries agree with those of the $72$ files. Table~\ref{tab:aim} groups the entries; the columns $|V|$, $|E|$ and $\Delta$ describe the graph $G_\psi$ of the residual formula, $u$ is the number of vertices left undominated by the first search, and $|T|-N$ is the number of vertices of the set $T$ of Siriaisa on $G_{\psi,W}$ (Section~\ref{sec:siriaisa}) beyond the number $N$ of variables, for the formulas that reach that stage.
+\begin{table}[H]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrcrrrrrr}
+\toprule
+Instances (4 each) & $m$ & Answer & $|V|$ & $|E|$ & $\Delta$ & $u$ & $|T|-N$ & Time min / median / max (s) \\
+\midrule
+\texttt{aim-50-1\_6-no} & 80 & UNSAT & 176--180 & 277--290 & 5--6 & 1 & 3 & 0.48 / 0.50 / 0.54 \\
+\texttt{aim-50-1\_6-yes1} & 80 & SAT & 179--180 & 287--290 & 5--6 & 0 & -- & 0.00 / 0.00 / 0.01 \\
+\texttt{aim-50-2\_0-no} & 100 & UNSAT & 198--200 & 342--350 & 4 & 1 & 3--6 & 0.47 / 0.49 / 0.51 \\
+\texttt{aim-50-2\_0-yes1} & 100 & SAT & 199--200 & 347--350 & 4 & 0 & -- & 0.00 / 0.00 / 0.01 \\
+\texttt{aim-50-3\_4-yes1} & 170 & SAT & 269--270 & 557--560 & 7--9 & 0 & -- & 0.01 / 0.01 / 0.02 \\
+\texttt{aim-50-6\_0-yes1} & 300 & SAT & 397--400 & 939--949 & 10 & 0 & -- & 0.01 / 0.01 / 0.01 \\
+\texttt{aim-100-1\_6-no} & 160 & UNSAT & 357--360 & 570--580 & 5--6 & 1 & 3 & 1.91 / 2.00 / 2.40 \\
+\texttt{aim-100-1\_6-yes1} & 160 & SAT & 360 & 579--580 & 5--7 & 0 & -- & 0.02 / 0.02 / 0.18 \\
+\texttt{aim-100-2\_0-no} & 200 & UNSAT & 398--400 & 692--700 & 4 & 1 & 3 & 1.69 / 1.91 / 2.14 \\
+\texttt{aim-100-2\_0-yes1} & 200 & SAT & 398--400 & 693--699 & 4 & 0 & -- & 0.02 / 0.09 / 0.14 \\
+\texttt{aim-100-3\_4-yes1} & 340 & SAT & 539--540 & 1116--1119 & 7--8 & 0 & -- & 0.01 / 0.03 / 0.05 \\
+\texttt{aim-100-6\_0-yes1} & 600 & SAT & 798--800 & 1890--1899 & 10 & 0 & -- & 0.01 / 0.01 / 0.02 \\
+\texttt{aim-200-1\_6-no} & 320 & UNSAT & 717--720 & 1150--1160 & 6--7 & 1 & 3--6 & 1.74 / 1.81 / 1.91 \\
+\texttt{aim-200-1\_6-yes1} & 320 & SAT & 719--720 & 1156--1159 & 5--6 & 0 & -- & 0.05 / 0.28 / 0.50 \\
+\texttt{aim-200-2\_0-no} & 400 & UNSAT & 799--800 & 1395--1397 & 4 & 1 & 3--6 & 1.69 / 1.90 / 2.01 \\
+\texttt{aim-200-2\_0-yes1} & 400 & SAT & 797--799 & 1390--1396 & 4 & 0 & -- & 0.06 / 0.11 / 0.17 \\
+\texttt{aim-200-3\_4-yes1} & 680 & SAT & 1077--1080 & 2229--2238 & 7--8 & 0 & -- & 0.04 / 0.10 / 0.23 \\
+\texttt{aim-200-6\_0-yes1} & 1200 & SAT & 1586--1597 & 3750--3784 & 10 & 0 & -- & 0.03 / 0.03 / 0.04 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{The \texttt{aim} benchmark: the answers of SatyPy (all correct), the graph $G_\psi$ of the residual formula, the vertices $u$ left undominated by the first search, the size of the set $T$ of Siriaisa on $G_{\psi,W}$ minus $N$, with $W=3$, and the time of each call (file \texttt{app.log}).}
+\label{tab:aim}
+\end{table}
+All $72$ answers are correct: the $48$ formulas \texttt{yes1} are answered SATISFIABLE by the first search ($u=0$), and the $24$ formulas \texttt{no} are answered UNSATISFIABLE by the top-level call as a leaf, with $u=1$ in every one of them. The residual formulas of the formulas \texttt{no} have $N\in\{50,100,200\}$ variables, so $2N>8$ and the certificate of $c_0$ does not apply; Siriaisa returned a set with $N+3=N+W$ vertices on $20$ of them and $N+6$ vertices on $4$. By Theorem~\ref{thm:copies}, every independent dominating set of $G_{\psi,W}$ of an unsatisfiable formula has at least $N+W$ vertices, so on these $20$ formulas, which are unsatisfiable by their names, the set of Siriaisa is a minimum independent dominating set. The slowest satisfiable instance takes $0.496$ s and the $48$ satisfiable instances take $3.00$ s in total; the $24$ unsatisfiable instances take between $0.47$ s and $2.40$ s each, and $34.71$ s in total.
+
+\subsection{A search for a counterexample}
+\label{sec:counter}
+A \emph{counterexample} is a satisfiable formula that SatyPy answers UNSATISFIABLE; by Theorem~\ref{thm:sat} it is the only wrong answer that SatyPy can give. The script \texttt{counterexample\_search.py} generates satisfiable formulas, with $n\in\{20,30,40,50,60\}$ and six formulas for each family and size, and runs SatyPy on each of them in three forms: the formula itself, the formula with its variables permuted, and the formula with its variables renumbered with gaps; in the last two the clauses and the literals of each clause are also shuffled. The seed is $2026$. The families are:
+\begin{itemize}
+\item \texttt{planted}: $\mathrm{round}(rn)$ random clauses of $3$ literals, each satisfied by a planted assignment, with $r\in\{4.0,4.27,4.5\}$;
+\item \texttt{unique}: the same with $r=3$, to which clauses satisfied by the planted assignment are added while MiniSat finds a second solution, so that the planted assignment is the only solution;
+\item \texttt{mixed}: $\mathrm{round}(rn)$ clauses of $2$, $3$ and $4$ literals, with probabilities $0.1$, $0.7$ and $0.2$, each satisfied by a planted assignment, with $r\in\{3.0,3.5,4.0\}$;
+\item \texttt{xor}: $\mathrm{round}(en)$ equations $a\oplus b\oplus c=p$ on three variables satisfied by a planted assignment, each written as the four clauses that exclude the assignments of the wrong parity, with $e\in\{0.8,1.0,1.2\}$;
+\item \texttt{coloring}: the formula of the $3$-colourability of a random graph with $\max(9,\lfloor n/3\rfloor)$ vertices and average degree $4.2$, $4.5$ or $4.7$, whose edges join vertices of different classes of a planted colouring: one clause of three literals and three clauses of two literals for each vertex, and three clauses of two literals for each edge;
+\item \texttt{random}: uniform random $3$-CNF formulas with $r\in\{4.0,4.27,4.5\}$, kept when MiniSat finds them satisfiable; $15$ of the $30$ generated formulas were kept.
+\end{itemize}
+The reference answer of every formula is SAT. For the five planted families the script checks that the planted assignment satisfies every clause. Table~\ref{tab:counter} gives the results.
+\begin{table}[H]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Family & Formulas & Runs & $N$ & $m$ & XOR & 2-SAT & First search, $u=0$ & Max time (s) \\
+\midrule
+\texttt{planted} & 30 & 90 & 20--60 & 80--270 & 0 & 0 & 90 & 0.018 \\
+\texttt{unique} & 30 & 90 & 20--60 & 70--258 & 0 & 0 & 90 & 0.287 \\
+\texttt{mixed} & 30 & 90 & 20--60 & 60--240 & 0 & 0 & 90 & 0.016 \\
+\texttt{xor} & 30 & 90 & 17--59 & 64--288 & 42 & 18 & 30 & 0.010 \\
+\texttt{coloring} & 30 & 90 & 27--60 & 93--221 & 0 & 0 & 90 & 0.017 \\
+\texttt{random} & 15 & 45 & 20--60 & 80--240 & 0 & 0 & 45 & 0.026 \\
+\midrule
+total & 165 & 495 & 17--60 & 60--288 & 42 & 18 & 435 & 0.287 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{The search for a counterexample: each formula is satisfiable and is run in three forms; all the runs are answered SATISFIABLE, by the stage given in the columns: the XOR stage, the 2-SAT stage, or the first search of the graph $G_\psi$, which reported $u=0$ (file \texttt{counterexample\_search\_results.csv}).}
+\label{tab:counter}
+\end{table}
+All $495$ runs ($165$ formulas in three forms) are answered SATISFIABLE with a verified assignment: $435$ by the first search with $u=0$, $42$ by the XOR stage and $18$ by the 2-SAT stage, the last $60$ all on formulas of the family \texttt{xor}; none is decided by simplification, and none by the stage of Section~\ref{sec:siriaisa}. The search found no counterexample, and the folder \texttt{car/counterexamples/}, which the script creates only when it finds one, does not exist. The $495$ runs take $3.250$ s in total and the slowest takes $0.287$ s (a formula \texttt{unique} with $60$ variables). The graphs $G_\psi$ of the $435$ runs that reach the search have between $10$ and $390$ vertices and between $15$ and $870$ edges.
+
+\paragraph{What a counterexample requires}
+\begin{itemize}
+\item A wrong answer is only an answer UNSATISFIABLE on a satisfiable formula (Theorem~\ref{thm:sat}), so no run can produce a wrong answer SATISFIABLE, and the formulas that can be tested must be known to be satisfiable: the formulas of the five planted families contain a solution by construction, and the formulas of \texttt{random} are decided by MiniSat.
+\item By Proposition~\ref{prop:path}, a counterexample forces $d+1$ searches on satisfiable formulas to end with $u>0$, the first with effort $e_0\ge1+2d^*$, and the stage of Section~\ref{sec:siriaisa} to return more than $N$ vertices in each of the $d+1$ calls. Without branching $d=0$, so the search of the top-level call must fail; for the $495$ runs $d^*=3$ in $6$ runs, $d^*=4$ in $336$ and $d^*=5$ in $153$, so with the branching option $4$, $5$ or $6$ searches would have to fail.
+\item The $60$ runs decided by the XOR stage or by the 2-SAT stage cannot give a wrong answer, because those stages are exact (Theorem~\ref{thm:unsat}).
+\item Each of these searches has a work limit of $\varepsilon\max(50(n+m_G),F)$ with $F=400\,000$. For the $435$ graphs that reach the search $50(n+m_G)\le63\,000$, so the limit is $\varepsilon F$, while $n+2m_G\le2\,130$: the limit of a search with $\varepsilon=1$ is at least $187$ times the initial work counter.
+\item The families are formulas with few solutions or a rigid structure: the formulas of \texttt{unique} have exactly one solution, those of \texttt{xor} are systems of parity equations, and those of \texttt{coloring} have the clauses of two literals of a colouring problem near its threshold average degree. In every run that reached the search the first search had $u=0$.
+\item A counterexample exists unless $\mathrm{P}=\mathrm{NP}$ (Corollary~\ref{cor:counter}), and then there are infinitely many, but SatyPy gives no way to locate one other than running it on a candidate formula; each candidate costs one call of SatyPy and one proof that the formula is satisfiable.
+\end{itemize}
+
+\section{The Assumption in the Experiments}
+\label{sec:assumption}
+By Theorem~\ref{thm:unsat}, an answer UNSATISFIABLE is wrong only if some leaf has a satisfiable formula on which \textsc{Search} reports $u>0$.
+
+\begin{Proposition}[Failures along a path]
+\label{prop:path}
+Let $\varphi$ be satisfiable, let $d$ be the depth of the top-level call ($0$ by default, $d^*$ with the branching option), and suppose that $\textsc{Solve}(\varphi,d,e_0)$ returns UNSATISFIABLE. Then there are satisfiable formulas $\varphi_0=\varphi,\varphi_1,\dots,\varphi_d$ with $\varphi_{i+1}=\psi_i\wedge\ell_i$, where $\psi_i$ is the residual formula of $\varphi_i$ and $\ell_i$ a literal, such that for every $i$ the call on $\varphi_i$ ran \textsc{Search} on $G_{\psi_i}$ with the clause vertices blocked and \textsc{Search} reported $u>0$, and Siriaisa returned more than $N_{\psi_i}$ vertices on $G_{\psi_i,W}$. So $d+1$ searches reported $u>0$ on satisfiable formulas, the first with effort $e_0$ and the other $d$ with effort $1$.
+\end{Proposition}
+\begin{proof}
+Let $\theta$ be a satisfiable formula and let the call $\textsc{Solve}(\theta,\delta,\varepsilon)$ return a value other than SATISFIABLE; let $\psi$ and $A$ be the residual formula and the committed literals when the call reaches the test of the clauses with two literals: the result of \textsc{Simplify} followed, in the top-level call, by the XOR stage and the second simplification. By Lemma~\ref{lem:simplify} and Corollary~\ref{cor:xor} there is no conflict and no inconsistent system, since $\theta$ is satisfiable, and every satisfying assignment of $\psi$, extended by $A$, satisfies $\theta$, so \textsc{Check} succeeds on every satisfying assignment of $\psi$. If $\psi$ has no clause, the call returns SATISFIABLE. If every clause of $\psi$ has two literals, \textsc{TwoSat} finds a satisfying assignment of $\psi$ and the call returns SATISFIABLE. So the call ran \textsc{Search} on $G_\psi$. If $u=0$, the literals of the set are a satisfying assignment of $\psi$ by Theorem~\ref{thm:reduction}, and the call returns SATISFIABLE; hence $u>0$. If Siriaisa returned at most $N_\psi$ vertices, its literals are a satisfying assignment of $\psi$ by Theorem~\ref{thm:c0}(b), and the call returns SATISFIABLE; hence it returned more, and the certificate of $c_0$ did not apply, since $\psi$ is satisfiable (Theorem~\ref{thm:c0}(c)). If $\delta=0$ we are done. If $\delta>0$, the assignment $\tau$ falsifies a clause of $\psi$, since otherwise it satisfies $\psi$ and the call returns SATISFIABLE. For the clause $C$ chosen, Lemma~\ref{lem:branch} gives a literal $\ell\in C$ such that $\psi\wedge\ell$ is satisfiable. The call on $\psi\wedge\ell$ with depth $\delta-1$ does not return SATISFIABLE, because a satisfying assignment $r$ of $\psi\wedge\ell$ satisfies $\psi$, so \textsc{Check}$(\theta,A,r)$ succeeds and $\theta$ would be answered SATISFIABLE. Apply this to $\theta=\varphi$ with $\delta=d$, and then to the formula obtained, $d$ times.
+\end{proof}
+
+\begin{Corollary}[Finitely many failures]
+\label{cor:finite}
+If the search with effort $1$ and its fixed seed is complete on all but finitely many formulas whose clauses have two or three literals, then $\mathrm{P}=\mathrm{NP}$.
+\end{Corollary}
+\begin{proof}
+Modify the procedure of Proposition~\ref{prop:assumption}: store the finitely many exceptional formulas with a satisfying assignment or the answer UNSATISFIABLE, compare the residual formula $\psi$ with each of them in $O(\|\psi\|)$ time, and use the stored answer on a match. The procedure then decides satisfiability of formulas with at most three literals per clause in polynomial time.
+\end{proof}
+
+\begin{Corollary}[Counterexamples of SatyPy]
+\label{cor:counter}
+If only finitely many satisfiable formulas with at most three literals per clause are answered UNSATISFIABLE by $\textsc{Solve}$ with the default setting, then $\mathrm{P}=\mathrm{NP}$.
+\end{Corollary}
+\begin{proof}
+By Theorem~\ref{thm:sat} \textsc{Solve} never answers SATISFIABLE on an unsatisfiable formula, and by Algorithm~\ref{alg:solve} it answers SATISFIABLE or UNSATISFIABLE, so it is wrong exactly on the satisfiable formulas that it answers UNSATISFIABLE. Store the finitely many such formulas with a satisfying assignment, compare the input with each of them in $O(\|\varphi\|)$ time, and use the stored answer on a match. By Corollary~\ref{cor:runtime3} the procedure decides satisfiability of formulas with at most three literals per clause in polynomial time, and this problem is NP-complete~\cite{cook1971complexity}.
+\end{proof}
+
+The experiments of Section~\ref{sec:experiments} have a reference answer for $351$ formulas: $188$ small formulas (exhaustive search), $60$ and $31$ random formulas that MiniSat decides, and the $72$ formulas of the \texttt{aim} benchmark. Of these, $297$ are satisfiable and $54$ are unsatisfiable, and SatyPy's answer agrees with the reference on all $351$. Table~\ref{tab:assumption} gives the stage that decided the $297$ satisfiable formulas.
+\begin{table}[ht]
+\centering
+\caption{The stage that decided the satisfiable formulas with a reference answer; in every case the answer is SATISFIABLE with a verified assignment. The experiments run without the branching option.}
+\label{tab:assumption}
+\begin{tabular}{lrrrrr}
+\toprule
+ & Small & Medium & Large & \texttt{aim} & Total\\
+\midrule
+Satisfiable formulas & 185 & 43 & 21 & 48 & 297\\
+Decided by simplification & 70 & 0 & 0 & 0 & 70\\
+Decided by the first search ($u=0$) & 115 & 43 & 21 & 48 & 227\\
+Decided by Siriaisa (Section~\ref{sec:siriaisa}) & 0 & 0 & 0 & 0 & 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The first search reported $u=0$ on each of the $227$ satisfiable formulas that reach it, so no leaf, and no failure of the kind of Proposition~\ref{prop:path}, occurred on them. The same holds for the $435$ runs, on $145$ of the $165$ satisfiable formulas of Section~\ref{sec:counter}, that reach the search; the other $60$ runs are decided by exact stages. The same holds for the satisfiable formula among the five without reference answer. All answers UNSATISFIABLE with a reference ($3$, $17$, $10$ and $24$ in the four groups) are correct: the $3$ small ones come from the XOR stage, which is exact, and the other $51$ from the top-level call as a leaf, under the assumption of Definition~\ref{def:complete}. On the $24$ unsatisfiable \texttt{aim} formulas the first search ends with $u=1$; since an unsatisfiable formula has no independent dominating set without clause vertices (Theorem~\ref{thm:reduction}), every set found has $u\ge1$, and $1$ is the least possible value.
+
+\subsection{The stages that decided the runs}
+\label{sec:stages}
+Table~\ref{tab:stages} counts, for all the runs of Section~\ref{sec:experiments} (the four scripts run by \texttt{run\_all.py}, files \texttt{car/\allowbreak results/\allowbreak run\_all/\allowbreak *.log}, and the \texttt{aim} benchmark), the stage that decided each run.
+\begin{table}[H]
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrr}
+\toprule
+Runs & Number & Simplification & XOR & 2-SAT & First search, $u=0$ & Siriaisa on $G_{\psi,W}$ & Leaf \\
+\midrule
+\texttt{small\_formulas.py} & 188 & 70 & 3 & 0 & 115 & 0 & 0 \\
+\texttt{medium\_formulas.py} & 60 & 0 & 0 & 0 & 43 & 0 & 17 \\
+\texttt{large\_formulas.py} & 36 & 0 & 0 & 0 & 22 & 0 & 14 \\
+\texttt{counterexample\_search.py} & 495 & 0 & 42 & 18 & 435 & 0 & 0 \\
+\texttt{aim} benchmark & 72 & 0 & 0 & 0 & 48 & 0 & 24 \\
+\midrule
+total & 851 & 70 & 45 & 18 & 663 & 0 & 55 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{The stage that decided each run. The answer is SATISFIABLE in the columns simplification (all $70$), XOR ($42$ of $45$), 2-SAT and first search, and UNSATISFIABLE in the columns XOR ($3$ of $45$) and leaf. No run reached the branching, which is off.}
+\label{tab:stages}
+\end{table}
+Of the $851$ runs, $793$ are answered SATISFIABLE and $58$ UNSATISFIABLE. Every one of the $793$ answers SATISFIABLE carries an assignment verified against the input (Theorem~\ref{thm:sat}), and $663$ of them come from the first search, whose set is an independent dominating set of $G_\psi$ without clause vertices and so a satisfying assignment of $\psi$ (Proposition~\ref{prop:forbidden}(a)). The stage of Siriaisa on $G_{\psi,W}$ decided none of the $851$ runs. Every run that reached the first search on a satisfiable formula with a reference answer, or on a formula of Section~\ref{sec:counter}, ended with $u=0$. The $3$ answers UNSATISFIABLE of the XOR stage are exact (Theorem~\ref{thm:unsat}). The $55$ leaves are the answers UNSATISFIABLE that rest on the assumption of Definition~\ref{def:complete}; $51$ of them have a reference answer ($17$, $10$ and $24$), which is UNSATISFIABLE in all $51$, and $4$ are the formulas with $N=400$ that MiniSat does not finish. On the $20$ unsatisfiable \texttt{aim} formulas with $|T|-N=3=W$, the set $T$ of Siriaisa is a minimum independent dominating set of $G_{\psi,W}$ (Theorem~\ref{thm:copies}).
+
+\section{How a Satisfiable Formula Can Be Answered UNSATISFIABLE}
+\label{sec:anatomy}
+A satisfiable formula is answered UNSATISFIABLE only at a leaf of the recursion of \textsc{Solve}, and a leaf decides by default: it returns UNSATISFIABLE because a weighted local search, run within a bounded amount of work, did not reach a satisfying assignment, Siriaisa did not return a set of $N$ vertices, and the branching that could have continued is off by default and, with the branching option, is cut at a logarithmic depth. This section proves each part of that statement. Section~\ref{sec:places} lists where UNSATISFIABLE is returned and shows that the leaf is the only place where it can be wrong. Section~\ref{sec:walk} proves that \textsc{Search} on the graph of a formula is a local search over total assignments, and Section~\ref{sec:fail} states exactly when it reports $u>0$ on a satisfiable formula. Section~\ref{sec:cut} proves that the branching, taken to a sufficient depth, is exact, and that the depth of \textsc{Solve} is smaller. Section~\ref{sec:events} collects the events that a false negative requires.
+
+\subsection{The places where UNSATISFIABLE is returned}
+\label{sec:places}
+Algorithm~\ref{alg:solve} returns UNSATISFIABLE at the following places, with the formula $\theta$ of the call.
+\begin{enumerate}
+\item $\theta$ has the empty clause. The answer is correct, because the empty clause is falsified by every assignment.
+\item \textsc{Simplify} reports a conflict. The answer is correct by Lemma~\ref{lem:simplify}.
+\item The XOR stage reports an inconsistent system, or the second simplification reports a conflict. The answer is correct by Lemma~\ref{lem:xor} and Corollary~\ref{cor:xor}.
+\item The residual formula has only clauses of two literals and \textsc{TwoSat} finds no assignment. The answer is correct by the theorem of Aspvall, Plass and Tarjan.
+\item \textsc{Search} reports $u>0$, the residual formula has $2N\le8$ and Siriaisa returns more than $N$ vertices. The answer is correct by Theorem~\ref{thm:c0}(c).
+\item \textsc{Search} reports $u>0$, the depth is positive, and every branch returns UNSATISFIABLE. The answer is correct if the answers of the branches are correct, by Lemma~\ref{lem:branch}.
+\item \textsc{Search} reports $u>0$, the stage of Section~\ref{sec:siriaisa} decides nothing, and either the depth is $0$ (the top-level call without the branching option) or a branch was not decided (the last line of Algorithm~\ref{alg:solve}): the \emph{leaf}. Nothing proves this answer; it is correct if and only if the residual formula is unsatisfiable, and Definition~\ref{def:complete} states the assumption under which it is.
+\end{enumerate}
+
+\begin{Proposition}[A false negative ends at a leaf]
+\label{prop:leaf}
+Let $\varphi$ be satisfiable and let $\textsc{Solve}(\varphi,d,e_0)$ return UNSATISFIABLE. Then the recursion has a leaf on a satisfiable formula: the call on the formula $\varphi_d$ of Proposition~\ref{prop:path}, which has depth $0$, ran \textsc{Search} on the graph of its residual formula with the clause vertices blocked, and the search reported $u>0$.
+\end{Proposition}
+\begin{proof}
+Proposition~\ref{prop:path} gives the satisfiable formulas $\varphi_0,\dots,\varphi_d$ and shows that the call on $\varphi_d$ ran \textsc{Search} with $u>0$ and did not return SATISFIABLE. Its depth is $d-d=0$, so it does not branch. It does not return UNSATISFIABLE at the places 1 to 5 above, because those places are exact and its formula is satisfiable. So it returns UNSATISFIABLE at the last line: it is a leaf.
+\end{proof}
+
+\subsection{The search is a local search over total assignments}
+\label{sec:walk}
+Let $\psi$ be a formula without the empty clause and without clauses that contain a literal and its complement; the residual formula of \textsc{Simplify} is such a formula. We run \textsc{Search} (Section~\ref{sec:search}) on $G_\psi$ with the clause vertices blocked. For an assignment $\tau$ of the variables of $\psi$, a clause is \emph{falsified} if $\tau$ makes none of its literals true.
+
+\begin{Proposition}[Structure of the search]
+\label{prop:walk}
+At every moment of \textsc{Search}:
+\begin{enumerate}
+\item[(a)] $S$ holds exactly one of $[x]$ and $[\neg x]$ for every variable $x$ of $\psi$ and no clause vertex, so $S=D_\tau$ for an assignment $\tau$, as in Theorem~\ref{thm:reduction}; the search keeps a \emph{total} assignment.
+\item[(b)] The undominated vertices are exactly the vertices $c_i$ of the clauses $C_i$ falsified by $\tau$, so $u=|U|$ is the number of falsified clauses.
+\item[(c)] A step chooses uniformly a falsified clause $C$ and a literal $\ell\in C$, and replaces $\tau$ by the assignment that differs from $\tau$ only in the variable of $\ell$, which makes $\ell$ true. The literal $\ell$ is uniform in $C$ with probability $0.02$; otherwise it is the literal of $C$ with the largest value of
+\[
+\mathrm{gain}(\ell)=\sum_{\substack{C'\ni\ell\\ C'\text{ falsified}}}w(c')\;-\sum_{\substack{C'\ni\neg\ell\\ \neg\ell\text{ is the only true literal of }C'}}w(c'),
+\]
+the weight of the falsified clauses that become satisfied minus the weight of the clauses that become falsified, with ties going to the literal that changed least recently.
+\item[(d)] After every step the weight of each falsified clause grows by one, and all the weights are halved (and kept at least $1$) when their sum exceeds $50\,n$.
+\item[(e)] \textsc{Search} stops at the first assignment with no falsified clause, which satisfies $\psi$ (Theorem~\ref{thm:reduction}), or when the work counter exceeds the limit; it returns the assignment visited with the fewest falsified clauses.
+\end{enumerate}
+\end{Proposition}
+\begin{proof}
+The vertices that are not blocked are the literal vertices, and the only edges among them are the $N$ independence edges, which form a matching. The initial set is a maximal independent set of the literal vertices. By maximality it holds at least one endpoint of every independence edge and, being independent, at most one; so it holds exactly one literal vertex of each variable and no clause vertex, which is (a) at the start. Every literal vertex $[\ell]$ has $[\ell]$ or $[\neg\ell]$ in $S$ and is dominated. A clause vertex $c_i$ is not in $S$ and is adjacent to the literal vertices of $C_i$, so it is dominated if and only if some literal of $C_i$ is in $S$, that is, true under $\tau$. This proves (b), and shows that only clause vertices of falsified clauses are undominated.
+
+A step chooses $v$ uniformly in $U$, so $v=c_i$ for a falsified clause $C=C_i$ chosen uniformly. The candidates are the unblocked vertices of $N[c_i]$, the literal vertices of the literals of $C$, and no literal of $C$ is in $S$. For a candidate $[\ell]$, the neighbours of $[\ell]$ in $S$ are $[\neg\ell]$, which is in $S$ because $\ell$ is false, and no clause vertex. The step removes $[\neg\ell]$ and inserts $[\ell]$, so $S$ again holds exactly one literal vertex of each variable, which is (a) after the step and proves (a) at every moment by induction, and the new assignment makes $\ell$ true. For (c), in the expression of $\mathrm{gain}$ of Section~\ref{sec:search} with $c=[\ell]$: $\mathrm{dom}([\ell])\ge1$ because $[\neg\ell]\in S$, so the first term is $0$. The neighbours of $[\ell]$ are $[\neg\ell]$, which is dominated, and the clause vertices of the clauses that contain $\ell$; those with $\mathrm{dom}=0$ are the falsified clauses that contain $\ell$, which gives the first sum. The neighbours of $[\ell]$ in $S$ are $\{[\neg\ell]\}$, so a vertex $y\notin N[[\ell]]$ with $\emptyset\neq N[y]\cap S\subseteq N([\ell])$ has $N[y]\cap S=\{[\neg\ell]\}$. Such a $y$ is adjacent to $[\neg\ell]$, so it is a clause vertex of a clause that contains $\neg\ell$ (the vertices $[\ell]$ and $[\neg\ell]$ are in $N[[\ell]]$), and the clause does not contain $\ell$ because it is not tautological; and $N[y]\cap S=\{[\neg\ell]\}$ says that $\neg\ell$ is its only true literal. This gives the second sum. The choice with probability $0.02$, the ties, the weights and the stopping rule are those of Section~\ref{sec:search}, which are (c), (d) and (e); the weights of literal vertices never matter, because these vertices are never undominated.
+\end{proof}
+
+By Proposition~\ref{prop:walk} the search is a weighted local search of the kind that flips a variable of a falsified clause: the objective is the number of falsified clauses, and the satisfying assignments are exactly its minimisers with value $0$.
+
+\paragraph{A step on the example}
+Take the formula $\varphi=(x_1\vee\neg x_2\vee x_3)\wedge(\neg x_1\vee x_2)\wedge(\neg x_2\vee\neg x_3)$ of Figure~\ref{fig:graph}, which \textsc{Simplify} leaves unchanged, and the assignment $\tau'$ of Figure~\ref{fig:sets}(b): $x_1=\text{false}$, $x_2=\text{true}$, $x_3=\text{true}$, with all the weights equal to $1$. The only falsified clause is $C_3=\neg x_2\vee\neg x_3$, so $u=1$ and the chosen clause is $C_3$. Making $\neg x_2$ true satisfies $C_3$ (weight $1$) and falsifies no clause: the other clause with the literal $x_2$ is $C_2=\neg x_1\vee x_2$, and $\neg x_1$ is also true. So $\mathrm{gain}(\neg x_2)=1$. Making $\neg x_3$ true satisfies $C_3$ but falsifies $C_1=x_1\vee\neg x_2\vee x_3$, whose only true literal is $x_3$, so $\mathrm{gain}(\neg x_3)=1-1=0$. The greedy choice is $\neg x_2$, the new assignment is $x_1=\text{false}$, $x_2=\text{false}$, $x_3=\text{true}$, which satisfies $C_1$ by $x_3$, $C_2$ by $\neg x_1$ and $C_3$ by $\neg x_2$, so $u=0$ and \textsc{Search} stops with $D_\tau=\{[\neg x_1],[\neg x_2],[x_3]\}$.
+
+\begin{Proposition}[A neighbour of a model]
+\label{prop:neighbour}
+Let $\psi$ be a satisfiable formula as in Proposition~\ref{prop:walk}, $\sigma$ a model of $\psi$, $x$ a variable of $\psi$, $\ell$ the literal of $x$ that is true under $\sigma$, and $\tau$ the assignment that differs from $\sigma$ only in $x$. Suppose that $\tau$ is not a model and that \textsc{Search} is at $\tau$, with weights $w\ge1$, and let $W$ be the total weight of the falsified clauses.
+\begin{enumerate}
+\item[(a)] Every clause falsified by $\tau$ contains $\ell$.
+\item[(b)] $\mathrm{gain}(\ell)=W$, and every other literal $\ell'$ of a falsified clause has $\mathrm{gain}(\ell')\le W$, with equality only if the assignment that differs from $\tau$ in the variable of $\ell'$ is a model.
+\item[(c)] With probability at least $0.98$ the step ends in a model. If $\sigma$ is the only model of $\psi$, it ends in $\sigma$.
+\item[(d)] If $\sigma$ is the only model of $\psi$, then for every variable $x$ of $\psi$ the assignment $\tau$ is not a model, so every variable has a clause whose only true literal under $\sigma$ is $\ell$.
+\end{enumerate}
+\end{Proposition}
+\begin{proof}
+(a) A clause falsified by $\tau$ is satisfied by $\sigma$, and $\tau$ and $\sigma$ differ only in $x$; so the clause has a literal that is true under $\sigma$ and false under $\tau$, and that literal is $\ell$.
+
+(b) The literal $\ell$ is false under $\tau$, and by (a) it is a literal of the chosen falsified clause $C$, so it is a candidate. In the expression of $\mathrm{gain}$ (Proposition~\ref{prop:walk}(c)), the first sum for $\ell$ is the weight of the falsified clauses that contain $\ell$, which is $W$ by (a). The second sum is the weight of the clauses in which $\neg\ell$ is the only true literal under $\tau$; such a clause would be falsified by $\sigma$, so there is none and the sum is $0$. Hence $\mathrm{gain}(\ell)=W$. For another candidate $\ell'$ the first sum is at most $W$ and the second is at least $0$, so $\mathrm{gain}(\ell')\le W$. If $\mathrm{gain}(\ell')=W$, the first sum is $W$, so every falsified clause contains $\ell'$ and becomes satisfied, and the second sum is $0$, so (the weights being at least $1$) no clause becomes falsified; the assignment that differs from $\tau$ in the variable of $\ell'$ has no falsified clause, that is, it is a model.
+
+(c) With probability $0.98$ the step takes a candidate of largest gain, which by (b) has gain $W$ and makes $\ell''$ true for a candidate $\ell''$ such that the new assignment is a model, whatever the ties. If $\sigma$ is the only model, the only such assignment is $\sigma$.
+
+(d) The assignment $\tau$ differs from $\sigma$, the only model, so it is not a model; some clause is falsified by $\tau$ and, as in (a), its only true literal under $\sigma$ is $\ell$.
+\end{proof}
+
+\subsection{When the search reports $u>0$ on a satisfiable formula}
+\label{sec:fail}
+Let $L=\varepsilon\max(\beta(n+m_G),F)$ be the work limit of \textsc{Search} on $G_\psi$, with $\beta=50$ and $F=400\,000$.
+
+\begin{Proposition}[Criterion of a failure]
+\label{prop:fail}
+Let $\psi$ be satisfiable. \textsc{Search} on $G_\psi$ with the clause vertices blocked reports $u>0$ if and only if none of the assignments $\tau_0,\tau_1,\dots,\tau_s$ that it visits is a model of $\psi$. The number of steps satisfies $s\le L$, so at most $L+1$ of the $2^{N_\psi}$ assignments of the $N_\psi$ variables of $\psi$ are visited.
+\end{Proposition}
+\begin{proof}
+By Proposition~\ref{prop:walk}(e) the search stops at the first visited assignment with no falsified clause, which is a model, and then it reports $u=0$; otherwise it returns the visited assignment with the fewest falsified clauses, and $u>0$ because no visited assignment is a model. The work counter starts at $n+2m_G$ and every step adds at least one unit (Lemma~\ref{lem:search}), and a step starts only when the counter is at most $L$; hence $s\le L$.
+\end{proof}
+
+Hence a failure on a satisfiable formula is the event that the trajectory $\tau_0,\tau_1,\dots,\tau_s$ contains no model. The trajectory is determined by the seed and by the formula through the following quantities, all of which are defined in Section~\ref{sec:search} and Proposition~\ref{prop:walk}: the initial assignment, which is the random maximal independent set (a random choice of one literal of each variable); the falsified clause chosen at each step, uniform among the falsified clauses; the literal chosen in it, which is random with probability $0.02$ and otherwise the one of largest weighted gain, with ties to the least recently changed; the weights, which grow by one for each step in which a clause stays falsified and are halved when their sum exceeds $50\,n$; and the work limit $L$. In the shipped version of \textsc{Search} the seed is the constant $20261108$, so that the trajectory is a function of the graph and of the order of its vertices. The script \texttt{counterexample\_search.py} runs each formula in the original form and in relabelled forms (variables permuted and renumbered, clauses and literals shuffled) because the search depends on the order of the graph, so that each form is a new trial on the same formula.
+
+For the formulas of Section~\ref{sec:counter} that reach the search, $50(n+m_G)\le63\,000<F$, so the limit of a search with effort $1$ is $L=F=400\,000$, and the limit of the search of the top-level call is $e_0F$.
+
+\subsection{What the depth of the branching cuts}
+\label{sec:cut}
+\begin{Lemma}[Each branch fixes a variable]
+\label{lem:fixes}
+Let $\psi$ be a residual formula with $N_\psi$ variables and $\ell$ a literal of a clause of $\psi$. The residual formula of $\psi\wedge\ell$ has at most $N_\psi-1$ variables.
+\end{Lemma}
+\begin{proof}
+The formula $\psi\wedge\ell$ has the unit clause $\{\ell\}$, so the unit rule of \textsc{Simplify} commits $\ell$, and by Lemma~\ref{lem:simplify} no variable of the committed literals occurs in the residual formula. \textsc{Simplify} introduces no variable.
+\end{proof}
+
+\begin{Proposition}[The branching is exact at full depth]
+\label{prop:fulldepth}
+Let $\theta$ be a satisfiable formula and let the call of \textsc{Solve} on $\theta$ have depth $\delta$. Let $N_\theta$ be the number of variables of the residual formula $\psi$ of the call, that is, of the formula after \textsc{Simplify} and, in the top-level call, after the XOR stage. If $\delta\ge N_\theta$, the call returns SATISFIABLE.
+\end{Proposition}
+\begin{proof}
+Induction on $N_\theta$. By Lemma~\ref{lem:simplify} and Corollary~\ref{cor:xor} there is no conflict, since $\theta$ is satisfiable. If $N_\theta=0$, the residual formula has no clause, because its clauses have at least two literals, and the call returns SATISFIABLE by \textsc{Check}, as in the proof of Proposition~\ref{prop:path}. Let $N_\theta\ge1$. If the residual formula has only clauses of two literals, \textsc{TwoSat} finds an assignment and the call returns SATISFIABLE. If \textsc{Search} reports $u=0$ the call returns SATISFIABLE by Theorem~\ref{thm:reduction}. Otherwise $\delta\ge N_\theta\ge1$, so the call branches, or returns SATISFIABLE because the assignment $\tau$ satisfies $\psi$. For the clause $C$ chosen, Lemma~\ref{lem:branch} gives a literal $\ell\in C$ with $\psi\wedge\ell$ satisfiable. The call on $\psi\wedge\ell$ has depth $\delta-1$, and by Lemma~\ref{lem:fixes} its residual formula has at most $N_\theta-1\le\delta-1$ variables, so by the induction hypothesis it returns SATISFIABLE, and then the caller returns SATISFIABLE by the argument of Proposition~\ref{prop:path} (if a branch before it did not already).
+\end{proof}
+
+\begin{Corollary}[Where the false negatives come from]
+\label{cor:cut}
+Let $\varphi$ be satisfiable, let $N_0$ be the number of variables of the residual formula of the top-level call and $d$ the depth of the top-level call ($0$ by default, $d^*=\max(2,\lfloor\log_3(m+N)\rfloor)$ with the branching option). If $d\ge N_0$, then $\textsc{Solve}(\varphi,d,e_0)$ returns SATISFIABLE. If it returns UNSATISFIABLE, then $N_0>d$, and the residual formula of the leaf of Proposition~\ref{prop:leaf} has at most $N_0-d$ variables.
+\end{Corollary}
+\begin{proof}
+The first claim is Proposition~\ref{prop:fulldepth} with $\delta=d$. The leaf is the call on $\varphi_d$ of Proposition~\ref{prop:path}, reached by $d$ branchings, each of which fixes at least one variable by Lemma~\ref{lem:fixes}, so its residual formula has at most $N_0-d$ variables.
+\end{proof}
+
+The depth $d$ is the quantity that keeps the number of searches polynomial: the proof of Theorem~\ref{thm:runtime} bounds the number of calls by $\sum_{j=0}^{d}k^j$, which is $1$ by default and at most $R\le\frac32(N+m+9)^{\log_3k}$ with the branching option, whereas depth $N_0$ would give the bound $\sum_{j=0}^{N_0}k^j$ on the number of calls.
+
+\subsection{The events that a false negative requires}
+\label{sec:events}
+\begin{Proposition}[Events of a false negative]
+\label{prop:events}
+Let $\varphi$ be satisfiable with a top-level residual formula of $N_0$ variables and let $d$ be the depth of the top-level call. If $\textsc{Solve}(\varphi,d,e_0)$ returns UNSATISFIABLE, then all of the following hold, with the formulas $\varphi_0,\dots,\varphi_d$ of Proposition~\ref{prop:path} and $\psi_i$ the residual formula of $\varphi_i$.
+\begin{enumerate}
+\item $N_0>d$ (Corollary~\ref{cor:cut}).
+\item No exact stage decided $\varphi_i$: the residual formula $\psi_i$ has a clause with more than two literals, because \textsc{TwoSat} is exact and $\varphi_i$ is satisfiable, the simplification and the XOR stage returned no answer, and Siriaisa returned more than $N_{\psi_i}$ vertices on $G_{\psi_i,W}$ (Theorem~\ref{thm:c0}(b)), with $2N_{\psi_i}>8$ (Theorem~\ref{thm:c0}(c)).
+\item For every $i\in\{0,\dots,d\}$ none of the at most $L_i$ assignments visited by \textsc{Search} on $G_{\psi_i}$ is a model of $\psi_i$ (Proposition~\ref{prop:fail}), with $L_0=e_0\max(\beta(n_0+m_{G,0}),F)$ and $L_i=\max(\beta(n_i+m_{G,i}),F)$ for $i\ge1$.
+\item For every $i<d$ the assignment $\tau_i$ of the best set of the search on $G_{\psi_i}$, completed with false, falsifies a clause $C_i$ with the fewest literals among the falsified clauses, and the formula $\varphi_{i+1}=\psi_i\wedge\ell_i$ with a literal $\ell_i\in C_i$ is satisfiable (Lemma~\ref{lem:branch}); each $\varphi_{i+1}$ has a residual formula with at most $N_0-i-1$ variables (Lemma~\ref{lem:fixes}).
+\item The call on $\varphi_d$ returns UNSATISFIABLE by the last line of Algorithm~\ref{alg:solve}, which is the assumption of Definition~\ref{def:complete} on a satisfiable formula (Proposition~\ref{prop:leaf}).
+\end{enumerate}
+\end{Proposition}
+\begin{proof}
+Item 1 is Corollary~\ref{cor:cut}; items 2, 4 and 5 are the content of the proofs of Proposition~\ref{prop:path} and Proposition~\ref{prop:leaf}; item 3 is Proposition~\ref{prop:fail} applied to the searches that Proposition~\ref{prop:path} shows to report $u>0$, with the limits of Section~\ref{sec:fail}.
+\end{proof}
+
+\section{One-Sided Error and Randomized Complexity Classes}
+\label{sec:randomized}
+By Theorem~\ref{thm:sat} the only error that \textsc{Solve} can make is the answer UNSATISFIABLE on a satisfiable formula, a false negative; it never answers SATISFIABLE on an unsatisfiable formula. This is the form of error of the randomized class $\mathrm{RP}$~\cite{gill1977computational}: a language belongs to $\mathrm{RP}$ if there is a randomized algorithm with polynomial running time that accepts an input of the language with probability at least $\tfrac12$ and never accepts an input outside the language. Version 0.0.7 seeds the generator of \textsc{Search} with a fixed constant, so that \textsc{Solve} is deterministic. This section replaces the fixed seed by a random seed, proves the probability of a false negative as a function of the probability that a search fails, without branching and with the branching option, and bounds the latter from the experiments. The other stages, Siriaisa included, keep their fixed seeds.
+
+\subsection{The randomized procedure}
+\label{sec:randomproc}
+A call of \textsc{Solve} is identified by the sequence of the positions of the literals of the branching clauses that lead to it from the top-level call; by Theorem~\ref{thm:runtime} there are at most $R$ calls. The \emph{randomized procedure} $\textsc{Solve}_\rho$ is \textsc{Solve} in which the call $w$ seeds the generator of its \textsc{Search} with a seed $\sigma_w$, where $\rho=(\sigma_w)_w$ is a family of independent seeds, each uniform on a finite set of seeds. Nothing else changes, and all probabilities in this section are over $\rho$ (and, in Corollary~\ref{cor:rp}, over the hashing of the expected-time bound). Theorem~\ref{thm:sat} and its proof do not depend on the seeds, so we have the following.
+
+\begin{Proposition}[One-sided error]
+\label{prop:onesided}
+For every formula $\varphi$ and every $\rho$: if $\textsc{Solve}_\rho(\varphi)$ returns SATISFIABLE, then the assignment returned satisfies $\varphi$. Hence $\Pr_\rho[\textsc{Solve}_\rho(\varphi)=\text{SATISFIABLE}]=0$ if $\varphi$ is unsatisfiable, and for a satisfiable $\varphi$ the only error is the answer UNSATISFIABLE, whose probability we denote $\mathrm{err}(\varphi)=\Pr_\rho[\textsc{Solve}_\rho(\varphi)=\text{UNSATISFIABLE}]$.
+\end{Proposition}
+\begin{proof}
+The first claim is Theorem~\ref{thm:sat}. A formula with a satisfying assignment is not unsatisfiable, so the second claim follows, and Algorithm~\ref{alg:solve} answers SATISFIABLE or UNSATISFIABLE.
+\end{proof}
+
+\begin{Definition}[Reliable search]
+\label{def:reliable}
+Let $\psi$ be a satisfiable formula whose clauses have two or three literals and let $\varepsilon\ge1$ be an effort. The \emph{failure probability} $f_\varepsilon(\psi)$ is the probability, over a uniformly random seed, that \textsc{Search} with effort $\varepsilon$ on $G_\psi$ with the clause vertices blocked reports $u>0$. The search is \emph{$p$-reliable} if $f_\varepsilon(\psi)\le p$ for every such $\psi$ and every $\varepsilon\ge1$.
+\end{Definition}
+
+\begin{Theorem}[Probability of a false negative]
+\label{thm:err}
+Suppose that the search is $p$-reliable with $0\le p<1$. For every satisfiable formula $\varphi$ whose clauses have at most three literals, with $m$ clauses, $N$ variables and top-level depth $d$, $\mathrm{err}(\varphi)\le p^{\,d+1}$. In particular $\mathrm{err}(\varphi)\le p$ without branching, and with the branching option, $d=d^*$,
+\[
+\mathrm{err}(\varphi)\le p^{\,d^*+1}\le p^{3},\qquad \mathrm{err}(\varphi)\le (m+N)^{-\log_3(1/p)}\quad(p>0).
+\]
+\end{Theorem}
+\begin{proof}
+Fix a satisfiable $\varphi$. We define calls $w_0,w_1,\dots$ and formulas $\theta_0,\theta_1,\dots$ from the seeds. Let $w_0$ be the top-level call and $\theta_0=\varphi$. Suppose the call $w_i$ is on a satisfiable formula $\theta_i$, with depth $d-i$, and does not return SATISFIABLE. By the proof of Proposition~\ref{prop:path} the call ran \textsc{Search} on $G_{\psi_i}$, with $\psi_i$ the residual formula of $\theta_i$ and the clause vertices blocked, and the search reported $u>0$; if $d-i>0$, the clause $C_i$ chosen for the branching has a literal $\ell$ such that $\psi_i\wedge\ell$ is satisfiable, and the call on $\psi_i\wedge\ell$ does not return SATISFIABLE. Let $\ell_i$ be the first such literal in the order of the variables, $\theta_{i+1}=\psi_i\wedge\ell_i$ and $w_{i+1}$ the call on it. The pair $(w_{i+1},\theta_{i+1})$ is a function of $\sigma_{w_0},\dots,\sigma_{w_i}$.
+
+Let $F_i$ be the event that the calls $w_0,\dots,w_i$ are defined and the searches of all of them report $u>0$. If $\textsc{Solve}_\rho(\varphi)$ returns UNSATISFIABLE, the top-level call does not return SATISFIABLE, so the chain is defined up to depth $0$ and $F_d$ occurs: $\{\textsc{Solve}_\rho(\varphi)=\text{UNSATISFIABLE}\}\subseteq F_d$. Given $\sigma_{w_0},\dots,\sigma_{w_i}$ on $F_i$, the call $w_{i+1}$ is determined and differs from $w_0,\dots,w_i$, so $\sigma_{w_{i+1}}$ is uniform and independent of them. The residual formula $\psi_{i+1}$ of $\theta_{i+1}$ is satisfiable and, by Lemma~\ref{lem:simplify} and the bound on the size of the clauses, its clauses have two or three literals. If the call $w_{i+1}$ is decided before \textsc{Search}, it returns SATISFIABLE and $F_{i+1}$ does not occur. Otherwise \textsc{Search} with effort $1$ reports $u>0$ with probability $f_1(\psi_{i+1})\le p$. Hence $\Pr[F_{i+1}]\le p\,\Pr[F_i]$; and $\Pr[F_0]\le p$, because the search of the top-level call has effort $e_0$ and reports $u>0$ with probability $f_{e_0}(\psi_0)\le p$. So $\Pr[F_d]\le p^{d+1}$. Finally, for $d=d^*$, $d\ge2$, and $d+1\ge\log_3(m+N)$ because $d\ge\lfloor\log_3(m+N)\rfloor$, so $p^{d+1}\le p^{\log_3(m+N)}=(m+N)^{-\log_3(1/p)}$.
+\end{proof}
+
+\begin{Corollary}[The probability of a false negative tends to $0$]
+\label{cor:limit}
+Suppose that the search is $p$-reliable with $0<p<1$, and that \textsc{Solve} runs with the branching option. The depth $d=d^*=\max(2,\lfloor\log_3(m+N)\rfloor)$ grows without bound, logarithmically, with $m+N$, and for every satisfiable formula $\varphi$ whose clauses have at most three literals,
+\[
+\mathrm{err}(\varphi)\le(m+N)^{-\log_3(1/p)}\xrightarrow[\,m+N\to\infty\,]{}0 .
+\]
+Equivalently, for every $\eta\in(0,1)$ there is a depth $d_\eta=\lceil\ln\eta/\ln p\rceil-1$ such that $\mathrm{err}(\varphi)\le p^{d+1}\le\eta$ whenever $d>d_\eta$; in particular there is a $d_0=d_{1/2}$ such that $\mathrm{err}(\varphi)\le\tfrac12$ whenever $d>d_0$. The condition $d>d_\eta$ holds whenever $m+N\ge3^{d_\eta+1}$, and there is also a size $s_\eta=\eta^{-\ln 3/\ln(1/p)}$ such that $\mathrm{err}(\varphi)\le\eta$ whenever $m+N\ge s_\eta$. In particular $\mathrm{err}(\varphi)\le\tfrac12$ whenever $m+N\ge2^{\ln3/\ln(1/p)}$, and $\mathrm{err}(\varphi)\le\tfrac12$ for every size if $p\le2^{-1/3}$.
+\end{Corollary}
+\begin{proof}
+Theorem~\ref{thm:err} gives $\mathrm{err}(\varphi)\le p^{d+1}$ and $\mathrm{err}(\varphi)\le(m+N)^{-a}$ with $a=\log_3(1/p)>0$; the second bound tends to $0$ as $m+N\to\infty$, and $d\ge\lfloor\log_3(m+N)\rfloor\to\infty$. Since $0<p<1$, $p^{d+1}\to0$ as $d\to\infty$. If $d>d_\eta$, then $d+1>\lceil\ln\eta/\ln p\rceil\ge\ln\eta/\ln p$, and since $\ln p<0$ this gives $(d+1)\ln p\le\ln\eta$, that is, $p^{d+1}\le\eta$. If $m+N\ge3^{d_\eta+1}$, then $d\ge\lfloor\log_3(m+N)\rfloor\ge d_\eta+1>d_\eta$.  Further, the inequality $(m+N)^{-a}\le\eta$ holds if and only if $m+N\ge\eta^{-1/a}$, and $1/a=\ln3/\ln(1/p)$; for $\eta=\tfrac12$ this is $m+N\ge2^{\ln3/\ln(1/p)}$. If $p\le2^{-1/3}$, then $\mathrm{err}(\varphi)\le p^{d+1}\le p^3\le\tfrac12$ by Theorem~\ref{thm:err}, because $d\ge2$.
+\end{proof}
+
+\begin{Corollary}[Satisfiability in $\mathrm{RP}$]
+\label{cor:rp}
+If the search is $p$-reliable with $p\le\tfrac12$, then the satisfiability of formulas with at most three literals per clause is in $\mathrm{RP}$, and $\mathrm{NP}=\mathrm{RP}$. The algorithm of the proof runs \textsc{Solve} with the branching option.
+\end{Corollary}
+\begin{proof}
+Let $T=O(R\,(\|\varphi\|+N\log N+F))$ be the bound of Theorem~\ref{thm:runtime} on the expected time, which is polynomial by Corollary~\ref{cor:runtime3}. The algorithm runs $\textsc{Solve}_\rho(\varphi)$ with the branching option for at most $4T$ steps and accepts if and only if it returns SATISFIABLE within them. By Proposition~\ref{prop:onesided} it never accepts an unsatisfiable formula. For a satisfiable formula it fails to accept only if $\textsc{Solve}_\rho(\varphi)$ returns UNSATISFIABLE, with probability at most $p^3\le\tfrac18$ by Theorem~\ref{thm:err}, or if the run lasts more than $4T$ steps, with probability at most $\tfrac14$ by Markov's inequality; so it accepts with probability at least $1-\tfrac18-\tfrac14\ge\tfrac12$. Hence the satisfiability of formulas with at most three literals per clause, which is NP-complete~\cite{cook1971complexity}, is in $\mathrm{RP}$. The class $\mathrm{RP}$ is closed under polynomial-time many-one reductions and is contained in $\mathrm{NP}$, so $\mathrm{NP}=\mathrm{RP}$.
+\end{proof}
+
+\begin{Corollary}[Any constant $p<1$]
+\label{cor:rpany}
+If the search is $p$-reliable for some constant $0\le p<1$, then the satisfiability of formulas with at most three literals per clause is in $\mathrm{RP}$, and $\mathrm{NP}=\mathrm{RP}$. The algorithm of the proof runs \textsc{Solve} with the branching option.
+\end{Corollary}
+\begin{proof}
+If $p\le\tfrac12$ this is Corollary~\ref{cor:rp}; let $\tfrac12<p<1$ (the argument below also covers $p=0$ trivially). Let $d_0=d_{1/4}$ be the depth of Corollary~\ref{cor:limit} for $\eta=\tfrac14$ and $s=3^{d_0+1}$; both depend only on $p$. Let $\varphi$ be a formula with at most three literals per clause, with $m$ clauses and $N$ variables. The algorithm distinguishes two cases.
+
+If $m+N<s$, it decides $\varphi$ exactly by trying all the $2^N$ assignments, in time $O(2^N\|\varphi\|)$. Since $N<s$ and $\|\varphi\|\le4m<4s$, this time is at most $2^s\cdot4s$, a constant that depends on $p$ and not on $\varphi$; it accepts if and only if $\varphi$ is satisfiable, so it makes no error.
+
+If $m+N\ge s$, then $d^*\ge\lfloor\log_3(m+N)\rfloor\ge d_0+1>d_0$, so $\mathrm{err}(\varphi)\le\tfrac14$ for every satisfiable $\varphi$ by Corollary~\ref{cor:limit}. The algorithm runs $\textsc{Solve}_\rho(\varphi)$ with the branching option for at most $4T$ steps, with $T=O(R\,(\|\varphi\|+N\log N+F))$ the bound of Theorem~\ref{thm:runtime} on the expected time, and accepts if and only if it returns SATISFIABLE within them. By Proposition~\ref{prop:onesided} it never accepts an unsatisfiable formula. For a satisfiable formula it fails to accept only if $\textsc{Solve}_\rho(\varphi)$ returns UNSATISFIABLE, with probability at most $\tfrac14$, or if the run lasts more than $4T$ steps, with probability at most $\tfrac14$ by Markov's inequality; so it accepts with probability at least $\tfrac12$.
+
+In both cases the running time is polynomial in $\|\varphi\|$ (Corollary~\ref{cor:runtime3} and the constant of the first case), the error is one-sided, and an input of the language is accepted with probability at least $\tfrac12$. Hence the satisfiability of formulas with at most three literals per clause, which is NP-complete~\cite{cook1971complexity}, is in $\mathrm{RP}$, and as in Corollary~\ref{cor:rp}, $\mathrm{NP}=\mathrm{RP}$.
+\end{proof}
+
+\subsection{Reliability on formulas with a unique solution}
+\label{sec:unique}
+The hypothesis of Theorem~\ref{thm:err} can be restricted to formulas with exactly one satisfying assignment without losing the conclusion $\mathrm{NP}=\mathrm{RP}$, because the satisfiability of formulas with at most one satisfying assignment is hard for $\mathrm{NP}$ under randomized reductions~\cite{valiant1986np}.
+
+\begin{Definition}[Reliable search on unique formulas]
+\label{def:reliableunique}
+The search is \emph{$p$-reliable on unique formulas} if $f_\varepsilon(\psi)\le p$ for every formula $\psi$ whose clauses have two or three literals and that has exactly one satisfying assignment, and every effort $\varepsilon\ge1$.
+\end{Definition}
+
+\begin{Lemma}[Unique solutions along the chain]
+\label{lem:uniquechain}
+Let $\varphi$ be a formula with exactly one satisfying assignment. Every formula $\varphi_i$ and every residual formula $\psi_i$ of Proposition~\ref{prop:path} has exactly one satisfying assignment.
+\end{Lemma}
+\begin{proof}
+For a formula $\theta$ with residual formula $\psi$ and committed literals $A$, Lemma~\ref{lem:simplify} and Corollary~\ref{cor:xor} give that a satisfying assignment of $\psi$, extended by $A$ and by a fixed completion of the other variables, satisfies $\theta$; the extension is injective, because it agrees with the assignment of $\psi$ on the variables of $\psi$. So $\psi$ has at most as many satisfying assignments as $\theta$. The satisfying assignments of $\varphi_{i+1}=\psi_i\wedge\ell_i$ are satisfying assignments of $\psi_i$. Hence the numbers of satisfying assignments of $\varphi_0,\psi_0,\varphi_1,\psi_1,\dots$ do not increase, and they are at most $1$ at $\varphi_0=\varphi$; all these formulas are satisfiable by Proposition~\ref{prop:path}, so each has exactly one.
+\end{proof}
+
+\begin{Theorem}[Probability of a false negative on unique formulas]
+\label{thm:erruniq}
+Suppose that the search is $p$-reliable on unique formulas with $0\le p<1$. For every formula $\varphi$ with exactly one satisfying assignment, whose clauses have at most three literals, with top-level depth $d$, $\mathrm{err}(\varphi)\le p^{\,d+1}$.
+\end{Theorem}
+\begin{proof}
+The proof of Theorem~\ref{thm:err} uses the bound on the failure probability only for the residual formulas $\psi_0,\psi_1,\dots,\psi_d$ of the chain, and by Lemma~\ref{lem:uniquechain} each of them has exactly one satisfying assignment and clauses of two or three literals, so $f_\varepsilon(\psi_i)\le p$.
+\end{proof}
+
+\begin{Lemma}[Valiant--Vazirani reduction to clauses of at most three literals]
+\label{lem:vv}
+There are an absolute constant $c>0$ and a randomized polynomial-time algorithm that maps a formula $\varphi$ with at most three literals per clause and $N$ variables to a formula $\varphi'$ with at most three literals per clause such that every satisfying assignment of $\varphi'$ restricts to a satisfying assignment of $\varphi$, so that $\varphi'$ is unsatisfiable if $\varphi$ is, and if $\varphi$ is satisfiable, $\varphi'$ has exactly one satisfying assignment with probability at least $c/N$.
+\end{Lemma}
+\begin{proof}
+The randomized reduction of Valiant and Vazirani~\cite{valiant1986np} maps $\varphi$ to the conjunction of $\varphi$ and parity constraints $x_{j_1}\oplus\dots\oplus x_{j_w}=b$ on its variables, such that, if $\varphi$ is unsatisfiable, the result is unsatisfiable, and if $\varphi$ is satisfiable, the result has exactly one satisfying assignment with probability at least $c/N$. Replace each parity constraint by clauses of at most three literals as follows: for $w=1$ use the clause $x_{j_1}$ or $\neg x_{j_1}$ according to $b$; for $w\ge2$ take fresh variables $z_2,\dots,z_w$, put $z_1=x_{j_1}$, write each equation $z_t=z_{t-1}\oplus x_{j_t}$, $2\le t\le w$, as the four clauses of three literals that exclude the assignments of the wrong parity, and add the unit clause $z_w$ or $\neg z_w$ according to $b$. The fresh variables are determined by the original ones, so the satisfying assignments of the new formula correspond one to one to those of the conjunction, and every one of them restricts to a satisfying assignment of $\varphi$. The number of fresh variables is polynomial.
+\end{proof}
+
+\begin{Theorem}[Reliability on unique formulas implies $\mathrm{NP}=\mathrm{RP}$]
+\label{thm:uniquerp}
+If the search is $p$-reliable on unique formulas for some constant $0\le p<1$, then the satisfiability of formulas with at most three literals per clause is in $\mathrm{RP}$, and $\mathrm{NP}=\mathrm{RP}$.
+\end{Theorem}
+\begin{proof}
+Let $0<p<1$ (for $p=0$ every $p'\in(0,1)$ also works), $d_0=d_{1/4}$ the depth of Corollary~\ref{cor:limit} for $\eta=\tfrac14$ and $s=3^{d_0+1}$, constants that depend only on $p$. Let $\varphi$ have at most three literals per clause and $N$ variables. The algorithm makes $r=\lceil2N/c\rceil$ independent repetitions of the following, with the constant $c$ of Lemma~\ref{lem:vv}, and accepts if some repetition accepts. A repetition computes $\varphi'$ by Lemma~\ref{lem:vv}, with $m'$ clauses and $N'$ variables. If $m'+N'<s$ it decides $\varphi'$ exactly by trying all assignments, in a constant time, and accepts if and only if $\varphi'$ is satisfiable. If $m'+N'\ge s$ it runs $\textsc{Solve}_\rho(\varphi')$ with the branching option for at most $4T'$ steps, with $T'$ the bound of Theorem~\ref{thm:runtime} on the expected time for $\varphi'$, and accepts if and only if it returns SATISFIABLE within them.
+
+A repetition accepts only if it has a satisfying assignment of $\varphi'$ (Theorem~\ref{thm:sat}), which restricts to a satisfying assignment of $\varphi$ by Lemma~\ref{lem:vv}; so no unsatisfiable $\varphi$ is accepted. Let $\varphi$ be satisfiable. With probability at least $c/N$, $\varphi'$ has exactly one satisfying assignment. In that case, if $m'+N'<s$ the repetition accepts; otherwise its depth $d'$ satisfies $d'\ge\lfloor\log_3(m'+N')\rfloor\ge d_0+1>d_0$, so $\mathrm{err}(\varphi')\le p^{d'+1}\le\tfrac14$ by Theorem~\ref{thm:erruniq} and the arithmetic of Corollary~\ref{cor:limit}, and the repetition fails to accept with probability at most $\tfrac14+\tfrac14$ (the answer UNSATISFIABLE, and a run longer than $4T'$ steps, by Markov's inequality). So a repetition accepts with probability at least $c/(2N)$, and all $r$ repetitions fail with probability at most $(1-c/(2N))^{2N/c}\le e^{-1}<\tfrac12$. The running time is polynomial in $\|\varphi\|$ by Corollary~\ref{cor:runtime3} and the constants. Hence the satisfiability of formulas with at most three literals per clause is in $\mathrm{RP}$, and $\mathrm{NP}=\mathrm{RP}$ as in Corollary~\ref{cor:rp}.
+\end{proof}
+
+The experiments contain $78$ formulas with exactly one satisfying assignment, all of which reach the search: the $30$ formulas of the family \texttt{unique} of Section~\ref{sec:counter}, constructed so that MiniSat finds no second solution, and the $48$ formulas \texttt{yes1} of the \texttt{aim} benchmark (Section~\ref{sec:aim}). The first search reported $u=0$ on each of them, so $k=0$ for $n=78$, and Lemma~\ref{lem:cp} gives the bounds $f_{0.05}(78)=0.03768$ and $f_{0.01}(78)=0.05734$. By Lemma~\ref{lem:uniquechain}, the residual formulas of these runs have exactly one satisfying assignment.
+
+We do not claim that the search is $p$-reliable for any $p<1$, and this paper does not prove $p$-reliability with $p\le\tfrac12$. The next subsection states the obstructions; the one after it reports what the experiments give for the failure probability.
+
+\subsection{What prevents a proof that the search is $\tfrac12$-reliable}
+\label{sec:obstructions}
+The proof of $p$-reliability with $p\le\tfrac12$ meets the following obstructions.
+\begin{enumerate}
+\item \emph{The statement is universal.} Definition~\ref{def:reliable} quantifies over every satisfiable $\psi$ with clauses of two or three literals, of every size, and over every effort $\varepsilon\ge1$. The formulas of the experiments have at most $400$ variables and $1800$ clauses, and Lemma~\ref{lem:cp} bounds the failure probability for independent trials drawn from the distribution that generates them; it gives no bound for a formula outside that distribution. Among the satisfiable formulas the experiments include formulas with exactly one solution (family \texttt{unique}), for which the sets that count as success reduce to one set (Theorem~\ref{thm:reduction}).
+\item \emph{The efforts differ.} Theorem~\ref{thm:err} uses $f_{e_0}$ for the search of the top-level call and $f_1$ for the searches of the branches on satisfiable formulas. The searches observed in the experiments are the searches of top-level calls, with effort $e_0\ge1+2d^*$, the same effort with and without the branching option: the experiments run without branching, so no search with effort $1$ on a satisfiable formula was observed. The value $p=0.008$ of Table~\ref{tab:errbound} is applied to both efforts as a hypothesis.
+\item \emph{The seed of the experiments is fixed.} Every search in the experiments of Table~\ref{tab:estimate} uses the fixed seed of version 0.0.7, so each trial of Table~\ref{tab:estimate} is one run with one seed on one formula, and the bound of Lemma~\ref{lem:cp} treats the outcomes as independent trials with a common failure probability; the probability over a random seed in Definition~\ref{def:reliable} is not sampled.
+\end{enumerate}
+
+\subsection{Bound on the failure probability from the experiments}
+\label{sec:estimate}
+\begin{Lemma}[Upper bound after no failure]
+\label{lem:cp}
+Let $n$ independent trials each fail with the same probability $f$, and let $0<\alpha<1$. If $f>f_\alpha(n):=1-\alpha^{1/n}$, then the probability that no trial fails is smaller than $\alpha$. Hence, if no trial failed, $[0,f_\alpha(n)]$ is the one-sided Clopper--Pearson interval for $f$ at confidence level $1-\alpha$~\cite{clopper1934use}.
+\end{Lemma}
+\begin{proof}
+The probability that no trial fails is $(1-f)^n$, and $(1-f)^n<\alpha$ if and only if $f>1-\alpha^{1/n}$.
+\end{proof}
+
+A satisfiable formula that reaches the search and is answered by the first search with $u=0$ is a trial in which the search did not fail. Table~\ref{tab:estimate} gives, for the experiments of Sections~\ref{sec:small}, \ref{sec:random}, \ref{sec:large}, \ref{sec:aim} and~\ref{sec:counter}, the number $n$ of satisfiable formulas that reach the search, the number $k$ of them on which the first search reported $u>0$, and the bounds $f_{0.05}(n)$ and $f_{0.01}(n)$ of Lemma~\ref{lem:cp}. A formula of Section~\ref{sec:counter} is counted once, not once for each of its three forms.
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Experiment & $n$ & $k$ & $f_{0.05}(n)$ & $f_{0.01}(n)$ \\
+\midrule
+Small formulas (Section~\ref{sec:small}) & 115 & 0 & 0.02572 & 0.03926 \\
+Random $3$-CNF, $N\le75$ (Section~\ref{sec:random}) & 43 & 0 & 0.06730 & 0.10157 \\
+Larger random formulas (Section~\ref{sec:large}) & 22 & 0 & 0.12731 & 0.18887 \\
+The \texttt{aim} benchmark (Section~\ref{sec:aim}) & 48 & 0 & 0.06051 & 0.09149 \\
+Counterexample search (Section~\ref{sec:counter}) & 145 & 0 & 0.02045 & 0.03127 \\
+\midrule
+Total & 373 & 0 & 0.00800 & 0.01228 \\
+\bottomrule
+\end{tabular}
+\caption{The satisfiable formulas that reach the search, the failures of the first search ($u>0$), and the upper bounds on the failure probability at confidence $95\%$ and $99\%$ of Lemma~\ref{lem:cp}, rounded up. The $22$ larger formulas are the $21$ that MiniSat decides as satisfiable and the one that it does not decide and that SatyPy answers SATISFIABLE with a verified assignment. The $48$ formulas of the \texttt{aim} benchmark are the satisfiable ones (\texttt{yes1}).}
+\label{tab:estimate}
+\end{table}
+If the $435$ runs of Section~\ref{sec:counter} that reach the search are taken as the trials, the total is $n=663$ and the bound at confidence $95\%$ is $f_{0.05}(663)=0.00451$. The bounds of Table~\ref{tab:estimate} are bounds on the failure probability of the first search on the formulas that the experiments generate, under the model of independent trials with a common failure probability; $p$-reliability (Definition~\ref{def:reliable}) bounds $f_\varepsilon(\psi)$ for every satisfiable $\psi$ whose clauses have two or three literals.
+
+Theorem~\ref{thm:err} gives the probability of a false negative for the value $p=0.008$ of the last row, without branching ($d=0$) and with the branching option for the depths $d^*=2$ (the smallest depth) to $d^*=7$; the depths $3$, $4$ and $5$ occur in Section~\ref{sec:counter}, and $5$, $6$ and $7$ in Section~\ref{sec:large}. Table~\ref{tab:errbound} lists the values.
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{rccccccc}
+\toprule
+$d$ & $0$ & $2$ & $3$ & $4$ & $5$ & $6$ & $7$ \\
+\midrule
+$p^{d+1}$ for $p=0.008$ & $8.0\cdot10^{-3}$ & $5.2\cdot10^{-7}$ & $4.1\cdot10^{-9}$ & $3.3\cdot10^{-11}$ & $2.7\cdot10^{-13}$ & $2.1\cdot10^{-15}$ & $1.7\cdot10^{-17}$ \\
+\bottomrule
+\end{tabular}
+\caption{The bound $p^{d+1}$ of Theorem~\ref{thm:err} on the probability of a false negative for $p=0.008$, the bound $f_{0.05}(373)$ of Table~\ref{tab:estimate}; $d=0$ is the default, and the other depths are those of the branching option. The values are rounded up.}
+\label{tab:errbound}
+\end{table}
+
+\section{Formalization in Lean~4}
+\label{sec:lean}
+The repository \texttt{iris}~\cite{VegaIris2026} holds a Lean~4 formalization (Lean and Mathlib \texttt{v4.35.0-rc2}) of the results of Sections~\ref{sec:graph} and~\ref{sec:direct} that concern the graphs $G_{\varphi,t}$, checked by \texttt{lake build} and by \texttt{lake comparator}, which verifies the file \texttt{Solution.lean} against the statements of \texttt{Challenge.lean} with the axioms \texttt{propext}, \texttt{Quot.sound} and \texttt{Classical.choice}. A formula has variables \texttt{Fin N} and clauses \texttt{cl : Fin q → Finset (Fin N × Bool)}, and \texttt{formulaGraph cl t} is $G_{\varphi,t}$. Table~\ref{tab:lean} lists the $17$ statements of \texttt{comparator.json} with the results that they formalize.
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{ll}
+\toprule
+Lean statement (\texttt{Iris.Public}) & Result \\
+\midrule
+\texttt{forbidden\_of\_sat}, \texttt{sat\_of\_forbidden}, \texttt{forbidden\_iff\_sat} & Theorem~\ref{thm:reduction}, Proposition~\ref{prop:forbidden}(a) \\
+\texttt{forbidden\_card}, \texttt{assignSet\_injective} & Theorem~\ref{thm:reduction}, Proposition~\ref{prop:forbidden}(a) \\
+\texttt{assign\_undominated\_iff} & Proposition~\ref{prop:forbidden}(b), Proposition~\ref{prop:walk}(b) \\
+\texttt{branch\_split} & Lemma~\ref{lem:branch}, Proposition~\ref{prop:forbidden}(c) \\
+\texttt{card\_vertices}, \texttt{literals\_forest} & Propositions~\ref{prop:size} and~\ref{prop:copiessize} (vertices, feedback vertex set) \\
+\texttt{copies\_card\_ge} & Theorem~\ref{thm:copies}(a), (c) \\
+\texttt{copies\_decode}, \texttt{unsat\_card\_ge} & Theorem~\ref{thm:copies} \\
+\texttt{siriaisa\_copies} & Theorem~\ref{thm:c0}(a)--(c) \\
+\texttt{guided\_siriaisa\_copies} & Theorem~\ref{thm:c0}(b), (d) \\
+\texttt{direct\_sat}, \texttt{direct\_unsat}, \texttt{direct\_within} & Proposition~\ref{prop:direct} \\
+\bottomrule
+\end{tabular}
+\caption{The statements compared by \texttt{lake comparator} in the repository \texttt{iris}.}
+\label{tab:lean}
+\end{table}
+The output of Siriaisa enters the statements \texttt{siriaisa\_copies} and \texttt{guided\_siriaisa\_copies} through the properties that the proofs use (\texttt{IsSiriaisaOutput}, \texttt{IsGuidedSiriaisaOutput}): an independent dominating set no larger than the output of $c_0$, which enumerates every independent subset of the literal vertices or takes the guided choices, and with one vertex when the graph has an independent dominating set with at most one vertex. The clauses of \texttt{copies\_card\_ge}, \texttt{copies\_decode}, \texttt{unsat\_card\_ge}, \texttt{siriaisa\_copies} and \texttt{guided\_siriaisa\_copies} have at most $t$ literals and never contain a literal and its complement, as in Section~\ref{sec:copies}. The search, the simplification, the XOR stage, the 2-SAT stage, the running time and the results of Sections~\ref{sec:anatomy} and~\ref{sec:randomized} are not formalized.
+
+\section{Conclusion}
+\label{sec:conclusion}
+SatyPy 0.0.7 decides a CNF formula through the graph of Definition~\ref{def:graph}, whose independent dominating sets without clause vertices are exactly the satisfying assignments (Theorem~\ref{thm:reduction}), and, when its search fails, through the graph with $W$ copies of every clause vertex, on which Siriaisa 0.1.0 runs with the literal vertices as the feedback vertex set of its strategy $c_0$ (Theorems~\ref{thm:copies} and~\ref{thm:c0}). Every answer SATISFIABLE carries an assignment verified against the input (Theorem~\ref{thm:sat}). An answer UNSATISFIABLE is proved when it comes from the empty clause, a conflict of the simplification, the XOR stage, the exact 2-SAT stage, the certificate of $c_0$ on residual formulas with at most four variables, or branches that are all proved, and otherwise it rests on the completeness of the search (Definition~\ref{def:complete}, Theorem~\ref{thm:unsat}); completeness on formulas with two or three literals per clause would imply $\mathrm{P}=\mathrm{NP}$ (Proposition~\ref{prop:assumption}), and we do not claim it. Branching is an option, off by default, and with the default setting every answer is SATISFIABLE or UNSATISFIABLE. The expected running time is $O(R\,(k\|\varphi\|+N\log N+F))$ with and without the branching option (Theorem~\ref{thm:runtime}), which is $O((N+m)(\|\varphi\|+N\log N+F))$ for clauses with at most three literals. In the experiments of Section~\ref{sec:experiments}, run without branching, all $188$ small formulas, all $91$ random formulas with a reference answer from MiniSat and all $72$ formulas of the \texttt{aim} benchmark were answered correctly, and the five random formulas without a reference answer were answered with a verified assignment on one and UNSATISFIABLE on four. The running time grows with the effort $e_0$ of the first search and with the size of the graph, and running SatyPy on large formulas is not practical (Remark~\ref{rem:large}). A wrong answer UNSATISFIABLE on a satisfiable formula requires the failure of $d+1$ searches on satisfiable formulas, with $d=0$ by default (Proposition~\ref{prop:path}); in the experiments the first search succeeded on each of the $227$ satisfiable formulas with a reference answer that it had to decide (Section~\ref{sec:assumption}), and a search for a counterexample on $165$ satisfiable formulas, in $495$ runs, found none (Section~\ref{sec:counter}). Since the only error is a false negative, the randomized variant $\textsc{Solve}_\rho$ has the form of an algorithm for the class $\mathrm{RP}$ (Proposition~\ref{prop:onesided}): if every search on a satisfiable residual formula fails with probability at most $p$, an answer UNSATISFIABLE on a satisfiable formula has probability at most $p$ without branching and at most $p^{d^*+1}$ with the branching option (Theorem~\ref{thm:err}), and a constant $p<1$ would imply $\mathrm{NP}=\mathrm{RP}$ (Corollaries~\ref{cor:rp} and~\ref{cor:rpany}), also if it is assumed only for formulas with a unique solution (Theorem~\ref{thm:uniquerp}), which we do not claim. None of the $373$ satisfiable formulas that reach the search in the experiments failed, and the upper bound on the failure probability of a search at confidence $95\%$ is $0.00800$ (Table~\ref{tab:estimate}). The search of the subpackage \texttt{satypy.siriaisa} solves on $G_\psi$ a problem whose solutions are exactly the satisfying assignments (Proposition~\ref{prop:forbidden}), whereas on the graphs $G_{\varphi,t}$ with $t\le2(N+1)$ the additive guarantee of Siriaisa, and with $t\le(\rho-1)(N+1)$ a ratio $\rho$, allow sets of the same size on a satisfiable and on an unsatisfiable formula (Corollary~\ref{cor:direct}); in the experiments $663$ of the $793$ answers SATISFIABLE came from that search and none of the $851$ runs from Siriaisa on $G_{\psi,W}$ (Table~\ref{tab:stages}). The results on the graphs $G_{\varphi,t}$ are formalized in Lean~4 in $17$ statements (Section~\ref{sec:lean}).
+
+%%%%%%%%
+
+\section*{Acknowledgements}
+
+The author would like to thank Iris, Marilin, Sonia, Yoselin, and Arelis for their support.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\section*{Statements and Declarations}
+
+\subsection*{Declaration of interests}
+
+The author declares no competing interests.
+
+\subsection*{Funding sources}
+
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
+
+\subsection*{Declaration of generative AI in scientific writing}
+
+The author designed the algorithm of \textsc{SatyPy}, and used Claude Sonnet 5.5 and Claude Opus 5.5 (Anthropic) to implement it by vibe coding, to write the experiment scripts of the folder \texttt{car/}, to write the Lean~4 formalization of the repository \texttt{iris} and derive its proofs, and to improve the readability of this manuscript; the author ran the experiment scripts of the folder \texttt{car/}, and the run of the \texttt{aim} benchmark with the package installed from PyPI was made with Claude Opus 5.5 at the request of the author. After using this tool, the author reviewed and edited the code and the content as needed and takes full responsibility for the content of the publication.
+
+\subsection*{Data availability}
+
+Code and data: \url{https://github.com/frankvegadelgado/satypy} (release \texttt{v0.0.7}), Lean~4 formalization: \url{https://github.com/frankvegadelgado/iris} and \url{https://pypi.org/project/satypy} (package \texttt{satypy}, version 0.0.7); the experiments of Section~\ref{sec:experiments} are reproduced by running the script \texttt{car/run\_all.py} and the command \texttt{batch\_saty} on the folder \texttt{benchmarks/file-dimacs-aim}.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\bibliographystyle{elsarticle-num}
+\bibliography{biblio}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\end{document}

@@ -1,0 +1,30 @@
+{
+  "challenge_module": "Challenge",
+  "solution_module": "Solution",
+  "theorem_names": [
+    "Iris.Public.forbidden_of_sat",
+    "Iris.Public.sat_of_forbidden",
+    "Iris.Public.forbidden_iff_sat",
+    "Iris.Public.forbidden_card",
+    "Iris.Public.assignSet_injective",
+    "Iris.Public.assign_undominated_iff",
+    "Iris.Public.branch_split",
+    "Iris.Public.card_vertices",
+    "Iris.Public.literals_forest",
+    "Iris.Public.copies_card_ge",
+    "Iris.Public.copies_decode",
+    "Iris.Public.unsat_card_ge",
+    "Iris.Public.siriaisa_copies",
+    "Iris.Public.guided_siriaisa_copies",
+    "Iris.Public.direct_sat",
+    "Iris.Public.direct_unsat",
+    "Iris.Public.direct_within"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ],
+  "enable_nanoda": true
+}
