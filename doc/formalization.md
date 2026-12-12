@@ -1,6 +1,6 @@
 # Formalization notes
 
-This document states what the Lean development proves, what it takes from the literature, and what it does not touch. The paper is `doc/article.tex`; the 17 statements compared by `lake comparator` are listed in `comparator.json` and, with the results of the paper, in its Table `tab:lean`.
+This document states what the Lean development proves, what it takes from the literature, and what it does not touch. The paper is `doc/article.tex`; its main theorem in this branch is `Iris.PVersusNP.p_eq_np_of_complete_search` (Theorem `thm:main`, below); the 17 statements compared by `lake comparator` are listed in `comparator.json` and, with the results of the paper, in its Table `tab:lean`.
 
 ## Setting
 
@@ -38,9 +38,32 @@ These modules are those of the formalization of *Siriaisa on almost-tree graphs*
 
 (Proposition `prop:direct`.) Corollary `cor:direct` of the paper follows by arithmetic: for `t ≤ 2(N + 1)` the set `satWitness N t` meets the additive bound `i(G) + |X|` of `c0`, and for `ρ ≥ 1 + t/(N + 1)` the ratio `ρ`, while it has the size of an independent dominating set of the graph of an unsatisfiable formula.
 
+## Main theorem: a polynomial-time complete search gives P = NP (`Iris.Complexity`, `Iris.PairProjection`, `Iris.FormulaRepair`, `Iris.PVersusNP`)
+
+The main theorem of the branch `p-versus-np` is `Iris.PVersusNP.p_eq_np_of_complete_search` (Theorem `thm:main`(a) of the paper):
+
+```lean
+theorem p_eq_np_of_complete_search (comp : Iris.Complexity.TM2Composition)
+    (cook : Iris.Complexity.CookLevin) (search : Iris.PVersusNP.CompleteSearch) :
+    Iris.Complexity.PEqNP
+```
+
+* `Iris.Complexity`: a function on bit strings is computable in polynomial time when a Mathlib multi-stack Turing machine computes it in polynomially many steps (`PolyTimeComputable`, from `Turing.TM2ComputableInPolyTime` with the identity encoding); `InP`, `InNP` (projection of a language of `P` along witnesses of polynomial length, joined by `pairBits`) and `PEqNP`. A CNF formula is a list of clauses of literals `(v, s)`, `v : ℕ`, with value `σ v ^^ s` (`litVal`, `s = true` for `¬x_v`); `formulaBits` is its binary encoding (`natBits` writes the variable names), `SatCNF` its satisfiability and `SatLang` the language of the encodings of satisfiable formulas. `inP_preimage`: `P` is closed under polynomial-time reductions.
+* `Iris.PVersusNP`: `listClauses φ` is the formula over `Fin (numVars φ)` (the literal `(v, s)` of `φ` is the literal `(v, !s)` of the graph), `HasForbiddenIDS φ` says that `formulaGraph (listClauses φ) 1` has an independent dominating set without clause vertices, and `hasForbiddenIDS_iff` (from `forbidden_iff_sat`) shows that this holds exactly when `SatCNF φ`. `CompleteSearch`: some function on bit strings computable in polynomial time returns `true` on `formulaBits φ` exactly when `HasForbiddenIDS φ`, for every formula `φ`; this is the answer of SatyPy's search on the formulas on which it is complete (Definition `def:complete`). `complete_search_of_p_eq_np` and `complete_search_iff_p_eq_np` give the converse (Theorem `thm:main`(b)).
+* `Iris.FormulaRepair`: a seven-state automaton recognizes the encodings of CNF formulas (`accepts_iff`), the encoding is injective (`formulaBits_inj`), and a two-stack machine returns its input when it is an encoding and `[false]` (the formula with one empty clause) otherwise in at most `2|x| + 2` steps (`repair_spec`, `computable`); `cookLevin_wellFormed` composes it with the Cook–Levin reduction.
+* `Iris.PairProjection`: a two-stack machine recovers `x` from `pairBits x []` in linear time (`computable`), so every language of `P` is in `NP` (`inNP_of_preimage`).
+* Hypotheses: `CompleteSearch` (the hypothesis of Theorem `thm:main`(a)) and two cited results, `CookLevin` (Cook, 1971: `SatLang ∈ NP` and every language of `NP` reduces to it in polynomial time) and `TM2Composition` (the composition of two polynomial-time multi-stack machines is polynomial-time). Lean checks the rest, with the axioms `propext`, `Quot.sound` and `Classical.choice`.
+
+These statements are checked by `lake build` and are not among the statements of `comparator.json`.
+
+On Prove2.me the goal is `Iris.PVersusNP.thm_main (search : Iris.PVersusNP.CompleteSearch) : PNPMission.PEqNP`, with no other hypothesis. The definitions of `Iris.Complexity` have the bodies of the published definitions of the mission "P vs NP from MAX-XOROR gap hardness" (`PNPMission_Complexity`, `PNPMission_Instances`, and `litVal` of `PNP_ThmMain_Defs`); the generated tree imports those bundles in their place (`P2M_EXTERNAL_PREFIX`, `P2M_EXTERNAL_IMPORTS`, `P2M_RENAME`), and its solution applies `p_eq_np_of_complete_search` to the theorems `Turing.TM2ComputableInPolyTime.comp_of_polytime` and `PNPMission.sat_np_complete`, proved on Prove2.me (`P2M_WRAP`, `prove2me/platform_main/wrap.json`). `prove2me/platform_main/Definitions` and `Theorems` hold local copies of those definitions and signatures, used only for the build in the workflow.
+
+The workflow `.github/workflows/thm-main.yml` builds the repository, generates the Prove2.me tree `prove2me/platform_main` (definition bundle `Iris_PVersusNP_Defs`, theorem stub and solution of `thm_main`, for Lean `v4.33.1`) with `prove2me/generate.py`, builds it, and uploads it with `prove2me/upload.py` when it is run with `execute`.
+
 ## Cited, not formalized
 
 * The weighted local search of `satypy.siriaisa` (`forbidden_search.py`) and its work limit; the statement that its output with `u = 0` is a solution is `sat_of_forbidden`, applied to the set it returns.
-* The simplification, XOR, 2-SAT, decoding and branching procedures of SatyPy, its running time, the hardness statements and the randomized-complexity results of the paper.
+* The simplification, XOR, 2-SAT, decoding and branching procedures of SatyPy, its running time, the hardness statements other than Theorem `thm:main` and the randomized-complexity results of the paper.
+* The Cook–Levin theorem and the composition of polynomial-time multi-stack machines, which are hypotheses (`CookLevin`, `TM2Composition`) of Theorem `thm:main`.
 * The strategies of Siriaisa (Vega, `hexagon:2611.00043v2`, package `siriaisa` 0.1.0) beyond the properties of its output recorded above, and the tree dynamic program.
 * The experiments; their stage counts are reported in Table `tab:stages` of the paper.

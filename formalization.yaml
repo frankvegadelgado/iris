@@ -1,7 +1,7 @@
 version: v0.5
 project:
   name: "SatyPy: A Boolean Satisfiability Solver through Independent Domination"
-  description: "Lean 4 formalization of the paper 'SatyPy: A Boolean Satisfiability Solver through Independent Domination' (satypy 0.0.7). For the graph of a CNF formula with t copies of every clause vertex (a vertex per literal, the edge between the two literals of every variable, every clause copy joined to its literals), Lean proves that for t >= 1 its independent dominating sets without clause vertices are exactly the sets of the literals made true by the satisfying assignments, with N vertices, that the vertices left undominated by the set of an assignment are the copies of the clauses it falsifies, and that branching on a clause is exact. With clauses of at most t literals and no tautology, an independent dominating set with a clause copy has at least t + N vertices, one with at most N vertices is a satisfying assignment, and an output of Siriaisa (no larger than the output of c0 with the literal vertices as feedback vertex set) has at most N vertices exactly when the formula is satisfiable. Two explicit formulas, one satisfiable and one unsatisfiable, have independent dominating sets of the same size N + 1 + t, within t of the minimum, so the additive and multiplicative guarantees of Siriaisa applied directly do not separate them, while the search of the subpackage satypy.siriaisa with forbidden clause vertices targets exactly the satisfying assignments. The search, the other stages of SatyPy, the running time and the probabilistic results are not formalized."
+  description: "Lean 4 formalization of the paper 'SatyPy: A Boolean Satisfiability Solver through Independent Domination' (satypy 0.0.7). For the graph of a CNF formula with t copies of every clause vertex (a vertex per literal, the edge between the two literals of every variable, every clause copy joined to its literals), Lean proves that for t >= 1 its independent dominating sets without clause vertices are exactly the sets of the literals made true by the satisfying assignments, with N vertices, that the vertices left undominated by the set of an assignment are the copies of the clauses it falsifies, and that branching on a clause is exact. With clauses of at most t literals and no tautology, an independent dominating set with a clause copy has at least t + N vertices, one with at most N vertices is a satisfying assignment, and an output of Siriaisa (no larger than the output of c0 with the literal vertices as feedback vertex set) has at most N vertices exactly when the formula is satisfiable. Two explicit formulas, one satisfiable and one unsatisfiable, have independent dominating sets of the same size N + 1 + t, within t of the minimum, so the additive and multiplicative guarantees of Siriaisa applied directly do not separate them, while the search of the subpackage satypy.siriaisa with forbidden clause vertices targets exactly the satisfying assignments. Assuming the Cook-Levin theorem and the composition of polynomial-time Turing machines, a polynomial-time function that answers whether the graph of a CNF formula has an independent dominating set without clause vertices gives P = NP, and conversely (Theorem thm:main). The search, the other stages of SatyPy, the running time and the probabilistic results are not formalized."
   authors:
     - name: "Frank Vega"
       orcid: "0000-0001-8210-4126"
@@ -34,6 +34,9 @@ sources:
   - title: "Siriaisa on almost-tree graphs (manuscript and Lean 4 formalization)"
     relationship: background
     authors: ["Frank Vega"]
+  - title: "The complexity of theorem-proving procedures (STOC 1971)"
+    relationship: background
+    authors: ["Stephen A. Cook"]
 
 automation:
   methods:
@@ -52,11 +55,11 @@ repository:
 related_formalizations: []
 
 main_result:
-  name: forbidden_iff_sat
-  paper_theorem: thm:reduction
-  statement: For a CNF formula with N variables and q clauses and every t >= 1, the graph with t copies of every clause vertex has an independent dominating set without clause vertices exactly when the formula is satisfiable; such a set is the set of the literals made true by a satisfying assignment and has N vertices (forbidden_of_sat, sat_of_forbidden, forbidden_card, assignSet_injective). Also assign_undominated_iff, branch_split, the statements on the graph with clause copies used by the Siriaisa stage (card_vertices, literals_forest, copies_card_ge, copies_decode, unsat_card_ge, siriaisa_copies, guided_siriaisa_copies) and the comparison with Siriaisa applied directly (direct_sat, direct_unsat, direct_within).
-  lean_modules: [Iris.Basic, Iris.Modulator, Iris.C0, Iris.Formula, Iris.Forbidden, Iris.Copies, Iris.Direct]
-  cited_not_formalized: [The weighted local search of satypy.siriaisa (forbidden_search), the simplification, XOR and 2-SAT stages of SatyPy, the Siriaisa algorithm (Vega), the tree dynamic program, Halldorsson's n^(1-epsilon) inapproximability]
+  name: p_eq_np_of_complete_search
+  paper_theorem: thm:main
+  statement: Assuming the Cook-Levin theorem (CookLevin) and the composition of polynomial-time multi-stack Turing machines (TM2Composition), if a function on bit strings computable in polynomial time answers, on the encoding of every CNF formula, whether the graph of the formula has an independent dominating set without clause vertices (CompleteSearch), then P = NP (PEqNP); complete_search_iff_p_eq_np also proves the converse. On Prove2.me the goal Iris.PVersusNP.thm_main has CompleteSearch as its only hypothesis, using the theorems PNPMission.sat_np_complete and Turing.TM2ComputableInPolyTime.comp_of_polytime proved in the mission P vs NP from MAX-XOROR gap hardness. It rests on forbidden_iff_sat (for every t >= 1 the graph with t copies of every clause vertex has an independent dominating set without clause vertices exactly when the formula is satisfiable; forbidden_of_sat, sat_of_forbidden, forbidden_card, assignSet_injective). Also assign_undominated_iff, branch_split, the statements on the graph with clause copies used by the Siriaisa stage (card_vertices, literals_forest, copies_card_ge, copies_decode, unsat_card_ge, siriaisa_copies, guided_siriaisa_copies) and the comparison with Siriaisa applied directly (direct_sat, direct_unsat, direct_within).
+  lean_modules: [Iris.Basic, Iris.Modulator, Iris.C0, Iris.Formula, Iris.Forbidden, Iris.Copies, Iris.Direct, Iris.Complexity, Iris.PairProjection, Iris.FormulaRepair, Iris.PVersusNP]
+  cited_not_formalized: [The Cook-Levin theorem (Cook 1971), The composition of polynomial-time multi-stack Turing machines, The weighted local search of satypy.siriaisa (forbidden_search), the simplification, XOR and 2-SAT stages of SatyPy, the Siriaisa algorithm (Vega), the tree dynamic program, Halldorsson's n^(1-epsilon) inapproximability]
 
 modules:
   - name: Iris.Basic
@@ -94,8 +97,29 @@ modules:
     status: formalized
     notes: "satFormula, unsatFormula, clauseCopies, satWitness, unsatWitness, lit_mem_of_no_negative, card_ge_of_no_negative, direct_sat, direct_unsat and direct_within (Siriaisa applied directly: a satisfiable and an unsatisfiable formula with independent dominating sets of the same size N + 1 + t, within t of the minimum)."
 
+  - name: Iris.Complexity
+    path: Iris/Complexity.lean
+    status: formalized
+    notes: "PolyTimeComputable, InP, InNP, pairBits, PEqNP (Mathlib multi-stack Turing machines on bit strings), natBits, litBits, clauseBits, formulaBits, litVal, SatCNF, SatLang, the cited statements TM2Composition and CookLevin, and inP_preimage."
+
+  - name: Iris.PairProjection
+    path: Iris/PairProjection.lean
+    status: formalized
+    notes: "dataBits and its two-stack machine (computable, linear time); inNP_of_preimage (P is contained in NP)."
+
+  - name: Iris.FormulaRepair
+    path: Iris/FormulaRepair.lean
+    status: formalized
+    notes: "The seven-state automaton of the encodings of CNF formulas (accepts_iff), formulaBits_inj, the repair machine (repair_spec, computable, at most 2|x| + 2 steps) and cookLevin_wellFormed."
+
+  - name: Iris.PVersusNP
+    path: Iris/PVersusNP.lean
+    status: formalized
+    notes: "cnfVars, numVars, listClauses, HasForbiddenIDS, CompleteSearch; satCNF_iff, hasForbiddenIDS_iff, p_eq_np_of_complete_search (Theorem thm:main(a), the Prove2.me goal), complete_search_of_p_eq_np and complete_search_iff_p_eq_np (Theorem thm:main(b))."
+
 unformalized_in_lean:
   - The weighted local search of satypy.siriaisa (module forbidden_search) and its work limit
   - The simplification, the XOR stage, the 2-SAT stage, the decoding and certification, and the branching procedure of SatyPy
   - The strategies of Siriaisa beyond the properties of its output recorded in IsSiriaisaOutput and IsGuidedSiriaisaOutput, and the tree dynamic program
-  - The running time, the hardness statements, the randomized-complexity results and the experiments
+  - The Cook-Levin theorem and the composition of polynomial-time multi-stack Turing machines (hypotheses CookLevin and TM2Composition of the main theorem)
+  - The running time, the hardness statements other than Theorem thm:main, the randomized-complexity results and the experiments

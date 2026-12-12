@@ -7,3 +7,7 @@ public import Iris.Formula
 public import Iris.Forbidden
 public import Iris.Copies
 public import Iris.Direct
+public import Iris.Complexity
+public import Iris.PairProjection
+public import Iris.FormulaRepair
+public import Iris.PVersusNP

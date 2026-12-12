@@ -8,6 +8,22 @@ A formula has variables `Fin N` and clauses `cl : Fin q → Finset (Fin N × Boo
 
 `forbidden_iff_sat`: for every `t ≥ 1`, `G_{φ,t}` has an independent dominating set without clause vertices (`IsForbiddenIDS … (clauseSet N q t)`) exactly when `φ` is satisfiable. Such a set is the set of the literals made true by a satisfying assignment (`forbidden_of_sat`, `sat_of_forbidden`), it has `N` vertices (`forbidden_card`), and the assignment determines it (`assignSet_injective`). The vertices left undominated by the set of an assignment are exactly the copies of the clauses it falsifies (`assign_undominated_iff`), so the number `u` reported by the search is the number of falsified clauses. Branching on a clause is exact (`branch_split`).
 
+## Main theorem (branch `p-versus-np`): P = NP from a polynomial-time complete search
+
+`Iris.PVersusNP.p_eq_np_of_complete_search` (Theorem `thm:main`(a) of `doc/article.tex`):
+
+```lean
+theorem p_eq_np_of_complete_search (comp : Iris.Complexity.TM2Composition)
+    (cook : Iris.Complexity.CookLevin) (search : Iris.PVersusNP.CompleteSearch) :
+    Iris.Complexity.PEqNP
+```
+
+`P`, `NP` and polynomial time are defined with Mathlib's multi-stack Turing machines (`Turing.TM2ComputableInPolyTime`) on bit strings, and `formulaBits` encodes CNF formulas over natural-number variables. `CompleteSearch` says that a function computable in polynomial time answers, on the encoding of every CNF formula `φ`, whether the graph `G_φ` has an independent dominating set without clause vertices, the question that SatyPy's search answers when it is complete. The proof uses `forbidden_iff_sat` (through `hasForbiddenIDS_iff`), a repair machine that turns the output of the Cook–Levin reduction into encodings of CNF formulas, and a pairing projection for `P ⊆ NP`; both machines are built in Lean with their running times. `CookLevin` (Cook–Levin theorem) and `TM2Composition` (composition of polynomial-time machines) are cited results taken as hypotheses. `complete_search_iff_p_eq_np` also proves the converse.
+
+On Prove2.me the goal is `Iris.PVersusNP.thm_main (search : Iris.PVersusNP.CompleteSearch) : PNPMission.PEqNP`, with `CompleteSearch` as its only hypothesis: the generated tree uses the published definitions of the mission [P vs NP from MAX-XOROR gap hardness](https://prove2.me/missions/P_vs_NP_from_MAX-XOROR_gap_hardness) (`PNPMission_Complexity`, `PNPMission_Instances`, `PNP_ThmMain_Defs`) in place of `Iris.Complexity`, whose definitions have the same bodies, and the solution applies `p_eq_np_of_complete_search` to the theorems `PNPMission.sat_np_complete` and `Turing.TM2ComputableInPolyTime.comp_of_polytime` proved there (`prove2me/platform_main/wrap.json`).
+
+The workflow `.github/workflows/thm-main.yml` builds the project, extracts the declaration graph (`scripts/extract_decl_graph.lean`, `scripts/extract_sketch_info.lean`), generates `prove2me/platform_main` with `prove2me/generate.py`, builds it with Lean `v4.33.1` (against local copies of the published definitions and of the signatures of the two theorems), and uploads it with `prove2me/upload.py` (texts in `prove2me/platform_main/meta.json`) when run with `execute`.
+
 ## What supports SatyPy over applying Siriaisa directly
 
 SatyPy carries its own copy of Siriaisa 0.1.0 in `satypy/siriaisa`. It differs from the package Siriaisa by one addition: `find_independent_dominating_set(graph, forbidden=…, info=…, effort=…)`, which, when `forbidden` is given, runs the weighted local search of `satypy/siriaisa/forbidden_search.py` with the forbidden vertices blocked instead of the ensemble `c0 … c18`. SatyPy calls it on `G_ψ` with the clause vertices forbidden. Siriaisa itself approximates a *minimum* independent dominating set, and the formalization shows what that buys on these graphs:
@@ -34,7 +50,7 @@ The runs of `car/run_all.py` in the satypy repository (`car/results/run_all/*.lo
 * The search optimises the number of falsified clauses (`assign_undominated_iff`), a weighted local search over total assignments, on a graph of `2N + m` vertices.
 * The 3 UNSAT answers of the XOR stage are exact. The 55 leaves rest on the assumption that the search is complete (Definition `def:complete`). The 51 of them with a reference answer (MiniSat or the `aim` names) are all unsatisfiable, and 4 (`N = 400`, `r ∈ {4.27, 4.5}`) have no reference answer because MiniSat did not finish them.
 
-Not formalized: the search itself, the simplification, the XOR and 2-SAT stages, the running time, Siriaisa's strategies other than the properties recorded in `IsSiriaisaOutput`, and the probabilistic results of the paper.
+Not formalized: the Cook–Levin theorem and the composition of polynomial-time machines (hypotheses of the main theorem), the search itself, the simplification, the XOR and 2-SAT stages, the running time, Siriaisa's strategies other than the properties recorded in `IsSiriaisaOutput`, and the probabilistic results of the paper.
 
 ## References
 
@@ -43,6 +59,7 @@ Not formalized: the search itself, the simplification, the XOR and 2-SAT stages,
 * F. Vega, *Siriaisa on almost-tree graphs*, manuscript and Lean 4 formalization, <https://github.com/frankvegadelgado/asia>.
 * M. M. Halldórsson, *Approximating the minimum maximal independence number*, Information Processing Letters 46 (1993), 169–172.
 * S. A. Cook, *The complexity of theorem-proving procedures*, STOC 1971, 151–158.
+* S. Arora and B. Barak, *Computational Complexity: A Modern Approach*, Cambridge University Press, 2009.
 
 ## Repository layout
 
@@ -52,9 +69,11 @@ Not formalized: the search itself, the simplification, the XOR and 2-SAT stages,
 | `doc/biblio.bib` | References. |
 | `doc/formalization.md` | What Lean proves, what is cited, what is not formalized. |
 | `formalization.yaml` | Module inventory. |
-| `Iris/` | Lean 4 modules `Basic`, `Modulator`, `C0`, `Formula`, `Forbidden`, `Copies`, `Direct`. |
+| `Iris/` | Lean 4 modules `Basic`, `Modulator`, `C0`, `Formula`, `Forbidden`, `Copies`, `Direct`, and `Complexity`, `PairProjection`, `FormulaRepair`, `PVersusNP` (main theorem). |
 | `Challenge.lean`, `Solution.lean`, `comparator.json` | The 17 statements compared by `lake comparator`: `Challenge.lean` holds the definitions and proofs they need, and `Solution.lean` proves them from the modules. |
-| `scripts/` | `check-lean-sources.py`, `verify-comparator.sh`. |
+| `scripts/` | `check-lean-sources.py`, `verify-comparator.sh`, `AxiomCheck.lean`, `extract_decl_graph.lean`, `extract_sketch_info.lean`. |
+| `prove2me/` | `generate.py`, `upload.py` and the Prove2.me tree `platform_main` of the main theorem. |
+| `.github/workflows/thm-main.yml` | Build, generation and upload of the main theorem to Prove2.me. |
 
 ## Build
 

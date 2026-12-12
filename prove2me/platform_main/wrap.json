@@ -1,0 +1,6 @@
+{
+ "theorem_name": "Iris.PVersusNP.thm_main",
+ "statement": "(search : Iris.PVersusNP.CompleteSearch) : PNPMission.PEqNP",
+ "proof": ":= Iris.PVersusNP.p_eq_np_of_complete_search @Turing.TM2ComputableInPolyTime.comp_of_polytime PNPMission.sat_np_complete search",
+ "theorem_imports": ["Theorems.Thm_PNPMission_sat_np_complete", "Theorems.Thm_Turing_TM2ComputableInPolyTime_comp_of_polytime"]
+}
