@@ -1,0 +1,7 @@
+{
+ "definition_name": "Iris_PVersusNP_Defs",
+ "theorem_name": "Iris.PVersusNP.thm_main",
+ "slug": "Iris_PVersusNP_thm_main",
+ "preamble": "import Mathlib\nimport Definitions.Def_Iris_PVersusNP_Defs\nopen Iris PNPMission Iris.PolyTime",
+ "formal_statement": "theorem Iris.PVersusNP.thm_main (search : Iris.PVersusNP.CompleteSearch) : PNPMission.PEqNP := by sorry\n"
+}
