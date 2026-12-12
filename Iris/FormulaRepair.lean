@@ -51,6 +51,14 @@ theorem run_cons (q : St) (b : Bool) (s : List Bool) :
 theorem dfaStep_SG (b : Bool) : dfaStep St.SG b = St.B := by
   cases b <;> rfl
 
+theorem repairIte_pos {α : Type*} {p : Prop} [Decidable p] (h : p) {a b : α} :
+    (if p then a else b) = a := by
+  simp [h]
+
+theorem repairIte_neg {α : Type*} {p : Prop} [Decidable p] (h : ¬p) {a b : α} :
+    (if p then a else b) = b := by
+  simp [h]
+
 /-- The output of the repair step. -/
 def repair (s : List Bool) : List Bool :=
   if dfaRun St.A s = St.A then s else [false]
@@ -336,9 +344,13 @@ theorem accepts_iff (s : List Bool) : dfaRun St.A s = St.A ↔ ∃ φ, s = formu
 theorem pairs_inj : ∀ (ds ds' : List ℕ), (∀ d ∈ ds, d < 2) → (∀ d ∈ ds', d < 2) →
     ∀ (t t' : List Bool), digitPairs ds ++ false :: t = digitPairs ds' ++ false :: t' →
       ds = ds' ∧ t = t'
-  | [], [], _, _, t, t', h => ⟨rfl, by simpa [digitPairs_nil] using h⟩
-  | [], d' :: ds', _, _, t, t', h => by simp [digitPairs_nil, digitPairs_cons] at h
-  | d :: ds, [], _, _, t, t', h => by simp [digitPairs_nil, digitPairs_cons] at h
+  | [], [], _, _, t, t', h => ⟨rfl, by rw [digitPairs_nil] at h; simpa using h⟩
+  | [], d' :: ds', _, _, t, t', h => by
+    rw [digitPairs_nil, digitPairs_cons] at h
+    simp at h
+  | d :: ds, [], _, _, t, t', h => by
+    rw [digitPairs_nil, digitPairs_cons] at h
+    simp at h
   | d :: ds, d' :: ds', hds, hds', t, t', h => by
     rw [digitPairs_cons, digitPairs_cons] at h
     simp only [List.cons_append] at h
@@ -404,14 +416,14 @@ theorem repair_spec (s : List Bool) :
   unfold repair
   by_cases h : dfaRun St.A s = St.A
   · obtain ⟨φ, hφ⟩ := (accepts_iff s).1 h
-    refine ⟨φ, by rw [if_pos h, hφ], ?_⟩
+    refine ⟨φ, by rw [repairIte_pos h, hφ], ?_⟩
     constructor
     · rintro ⟨φ', hφ', hsat⟩
       rw [hφ] at hφ'
       rwa [formulaBits_inj φ φ' hφ']
     · intro hsat
       exact ⟨φ, hφ, hsat⟩
-  · refine ⟨[[]], by rw [if_neg h]; rfl, ?_⟩
+  · refine ⟨[[]], by rw [repairIte_neg h]; rfl, ?_⟩
     constructor
     · rintro ⟨φ', hφ', _⟩
       exact absurd ((accepts_iff s).2 ⟨φ', hφ'⟩) h
@@ -558,10 +570,10 @@ theorem computable : PolyTimeComputable repair := by
     by_cases h : dfaRun St.A xs = St.A
     · have last := flush_run xs.reverse [] (dfaRun St.A xs, none)
       simp only [List.append_nil, List.length_reverse, List.reverse_reverse] at last
-      rw [if_pos h, last, repair, if_pos h]
+      rw [repairIte_pos h, last, repair, repairIte_pos h]
     · have last := clear_run xs.reverse [] (dfaRun St.A xs, none)
       simp only [List.length_reverse] at last
-      rw [if_neg h, last, repair, if_neg h]
+      rw [repairIte_neg h, last, repair, repairIte_neg h]
   · simp [k, bitStringEncoding]
     omega
 

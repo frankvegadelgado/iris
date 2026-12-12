@@ -105,9 +105,11 @@ theorem satCNF_iff (φ : List (List (ℕ × Bool))) :
     obtain ⟨i, rfl⟩ := List.mem_iff_get.1 hc
     obtain ⟨ℓ, hℓ, hv⟩ := hτ i
     refine ⟨((ℓ.1 : ℕ), !ℓ.2), (mem_listClauses φ i ℓ).1 hℓ, ?_⟩
-    have e : (if h : (ℓ.1 : ℕ) < numVars φ then τ ⟨ℓ.1, h⟩ else false) = τ ℓ.1 :=
-      dif_pos ℓ.1.isLt
-    show (if h : (ℓ.1 : ℕ) < numVars φ then τ ⟨ℓ.1, h⟩ else false) ^^ !ℓ.2 = true
+    have e : (if h : (ℓ.1 : ℕ) < numVars φ then τ ⟨ℓ.1, h⟩ else false) = τ ℓ.1 := by
+      split
+      · rfl
+      · exact absurd ℓ.1.isLt ‹_›
+    show ((if h : (ℓ.1 : ℕ) < numVars φ then τ ⟨ℓ.1, h⟩ else false) ^^ (!ℓ.2)) = true
     rw [e, bool_xor_eq_true_iff, Bool.not_not]
     exact hv
 
